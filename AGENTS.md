@@ -80,10 +80,16 @@ run code in a sandbox. The specification is embedded in `ceesafec`, so its answe
   `login.cee` (PRELOGIN, LOGIN7, NTLM), `values.cee`, `text.cee` + `code_page_tables.cee`, `pool.cee`, `browser.cee`.
 - `examples/tour` holds README.md's examples: change both together, and run the tour against a server.
 - `benchmarks/` compares the package with Microsoft.Data.SqlClient (`benchmarks/README.md`).
-- TLS uses `TlsEngine` from `../../CeeSafeLibs/tls` (sans-I/O). Each TDS packet must be encrypted as its own TLS
-  record: SQL Server rejects several packets in one record.
-- The package needs ceesafec 0.47.1 or later, which fixed every finding in CEESAFE_FINDINGS.md; use what they added
-  (`?? { return …; }`, `!= Some(…)` on optionals, `copyWithin`).
+- TLS uses `TlsEngine` from CeeSafeLibs' `tls` (sans-I/O), a git dependency pinned by commit in `ceesafe.toml`.
+  Each TDS packet must be encrypted as its own TLS record: SQL Server rejects several packets in one record.
+- The package needs ceesafec 0.95.15 or later (`tools/build-ceesafec.sh` builds it). Use what it has:
+  - `?` converts errors itself: `MsSqlError`'s `Io`, `Tls` and `OutOfMemory` are `@from` variants, so write
+    `v.push(x)?` and `return Ok(v.push(x)?);`, with no wrapper.
+  - `?? { return …; }` for an optional that must be there, `!= Some(…)` on optionals, `copyWithin`.
+  - Build text with `s.add().text(…).char(…).number(…).done()?` on a `String` or `Vector<u8>`; a `String`'s
+    `append` takes a byte slice too and answers whether it was UTF-8.
+  - The text converters in `text.cee` size their output once (`resize`), write by index and `truncate`; keep that
+    shape, and check a change to them with `tools/textbench`.
 - New CeeSafe gaps or bugs go in CEESAFE_FINDINGS.md.
 - Live tests need `MSSQL_TEST_CONNECTION` (and `MSSQL_TEST_ACCESS_TOKEN` for Azure SQL with Entra ID, from
   `az account get-access-token --resource https://database.windows.net/`); never write credentials or tokens into

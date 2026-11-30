@@ -5,13 +5,13 @@ Scripts, records and reproductions that go with the package but are not part of 
 | Path | What it is |
 |---|---|
 | `live-tests.sh` | Runs the tests offline, then live against SQL Server (`MSSQL_TEST_CONNECTION`) and Azure SQL with Entra ID (`MSSQL_AZURE_CONNECTION`, the token from `az`). Credentials come from the environment only. |
-| `build-ceesafec.sh` | Builds ceesafec from a CeeSafe tag (default `v0.47.1`) into `ceesafec-<version>/`, which git ignores. `live-tests.sh` uses it when it is there. |
+| `build-ceesafec.sh` | Builds ceesafec from a CeeSafe tag (default `v0.95.15`, the oldest the package takes) into `ceesafec-<version>/`, which git ignores. `live-tests.sh` uses `ceesafec-0.95.15` when it is there, so the tests run on the oldest compiler the package claims. |
 | `benchmark-results/` | Runs of `benchmarks/run.py` against SQL Server 2025, about 98 ms away, on 2026-11-15: the first one-round run of every scenario, then `batch` (100 INSERTs as one batch) and `stream` with `bigvalue` (a 16 MB value streamed). `benchmarks/README.md` has the three-round results. |
 | `repros/finding-NN/` | The smallest programs that showed each CeeSafe gap or bug in `../CEESAFE_FINDINGS.md`, by its number, all fixed in ceesafec 0.47.0 (1 to 8) and 0.47.1 (9, 10). See below for what each gives with 0.47.1. |
 | `probe/` | A small program over the package, used to try a connection by hand. |
 | `textbench/` | The text converters before (`old_*.cee`, from commit cd45c2a) and after (`new_*.cee`, copies of `src/text.cee`'s) the rewrite that sizes the output once and writes by index. It checks that both agree on 4,000 random inputs, then times each: `cd tools/textbench && ceesafec build && out/textbench`. Results below. |
 
-With ceesafec 0.47.1 (`tools/ceesafec-0.47.1/ceesafec check <file>`, or `run --interp`):
+With ceesafec 0.47.1 (`tools/build-ceesafec.sh 0.47.1`, then `tools/ceesafec-0.47.1/ceesafec check <file>`, or `run --interp`):
 
 | Finding | Checks | Is refused, as the fix intends |
 |---|---|---|
@@ -27,11 +27,11 @@ With ceesafec 0.47.1 (`tools/ceesafec-0.47.1/ceesafec check <file>`, or `run --i
 | 10 cascaded N0235 | | `f10.cee`: N0262 alone |
 
 ```sh
-tools/build-ceesafec.sh                         # once, if the installed ceesafec is older than 0.47.1
+tools/build-ceesafec.sh                         # once: the oldest compiler the package takes (0.95.15)
 MSSQL_TEST_CONNECTION='Server=…;User Id=…;Password=…;TrustServerCertificate=true' \
 MSSQL_AZURE_CONNECTION='Server=tcp:myserver.database.windows.net,1433;Database=sqlclient_test' \
     tools/live-tests.sh
-tools/ceesafec-0.47.1/ceesafec check tools/repros/finding-09/f9.cee
+tools/build-ceesafec.sh 0.47.1 && tools/ceesafec-0.47.1/ceesafec check tools/repros/finding-09/f9.cee
 ```
 
 ## textbench results

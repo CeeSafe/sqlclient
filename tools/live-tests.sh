@@ -7,7 +7,7 @@
 #                            'Server=tcp:myserver.database.windows.net,1433;Database=sqlclient_test'; the access token
 #                            comes from `az account get-access-token` (az installed and logged in)
 #   MSSQL_TEST_BACKUP_PATH   also the backup test against SQL Server, which writes that file on the server
-#   CEESAFEC                 the compiler: default tools/ceesafec-0.47.1/ceesafec (tools/build-ceesafec.sh makes it),
+#   CEESAFEC                 the compiler: default tools/ceesafec-0.95.15/ceesafec (tools/build-ceesafec.sh makes it),
 #                            else ceesafec on PATH
 #
 # Credentials stay in the environment: never write them, or a token, into a file.
@@ -15,8 +15,8 @@ set -eu
 cd "$(dirname "$0")/.."
 
 if [ -z "${CEESAFEC:-}" ]; then
-    if [ -x tools/ceesafec-0.47.1/ceesafec ]; then
-        CEESAFEC=tools/ceesafec-0.47.1/ceesafec
+    if [ -x tools/ceesafec-0.95.15/ceesafec ]; then
+        CEESAFEC=tools/ceesafec-0.95.15/ceesafec
     else
         CEESAFEC=ceesafec
     fi

@@ -1,10 +1,15 @@
 # CeeSafe findings
 
-Gaps, rough edges and bugs in CeeSafe (ceesafec 0.45.1) met while porting CosmoSQLClient's SQL Server driver.
-Each entry says what happened, what was expected, and the workaround used in this package. All eight are fixed in
-ceesafec 0.47.0 (`~/dev/CeeSafe/spec/decisions/0138-the-sqlclient-findings.md`). This package now requires 0.47.0
-and uses the fixes: `?? { return …; }`, `var` views in `setServer` and the browser's parser, `copyWithin` for buffer
-compaction, `appendChar`/`appendUtf8` for text, `==` on optionals and `x!!;` in the tests. Findings 9 and 10 are fixed in 0.47.1, which the package now requires.
+Gaps, rough edges and bugs in CeeSafe met by this package. Each entry says what happened, what was expected, and
+the workaround used in this package.
+
+Findings 1 to 10 were met while porting CosmoSQLClient's SQL Server driver with ceesafec 0.45.1. All are fixed:
+1 to 8 in ceesafec 0.47.0 (`~/dev/CeeSafe/spec/decisions/0138-the-sqlclient-findings.md`), 9 and 10 in 0.47.1. The
+package uses the fixes: `?? { return …; }`, `var` views in `setServer` and the browser's parser, `copyWithin` for
+buffer compaction, `appendChar`/`appendUtf8` for text, `==` on optionals and `x!!;` in the tests.
+
+Findings 11 to 14 were met with ceesafec 0.95.31, moving the package to what CeeSafe added after 0.47.1. The package
+now requires 0.95.15.
 
 ## 1. No way to append already-valid UTF-8 bytes to a `String`
 
@@ -108,3 +113,41 @@ compaction, `appendChar`/`appendUtf8` for text, `==` on optionals and `x!!;` in 
 - **What:** when the left of `x ?? { … }` is not an optional (finding 9), the block is reported again as N0235 "a
   block is an expression only as a branch of an 'if' or 'match' expression", which it is here.
 - **Expected:** only the N0262; the block checked as a branch, or not at all, when the left side is an error.
+
+## 11. `@from` needs a payload, so a unit error variant cannot take an `AllocError` at `?`
+
+- **What:** `MsSqlError.OutOfMemory` had no payload, and `@from` marks only a variant with exactly one (N0262). To
+  have `?` convert `AllocError`, the variant became `@from OutOfMemory(AllocError)`, a change to the public enum:
+  callers now write `MsSqlError.OutOfMemory(_)` in a pattern and `MsSqlError.OutOfMemory(AllocError.OutOfMemory)` as
+  a value (`Async.scope`'s). `AllocError` has one variant, so the payload says nothing.
+- **Expected:** `@from(AllocError) OutOfMemory`, a unit variant that an error of a type with a single variant
+  converts into; or `@into` declarable for a built-in error type in the package that uses it.
+- **Workaround:** the payload (`src/errors.cee`).
+
+## 12. The text builder's `text` takes only a `StringView`
+
+- **What:** `s.add().text(v[0..n])` with `v: Vector<u8>` is N0205 ("expected 'StringView', found 'Slice<u8>'"),
+  though since 0.95.15 a `String`'s `append` takes any `TextView`. Parameter names and table-type names are kept as
+  bytes (checked when added), so `appendDeclarations` interleaves `out.extend(bytes)?` with builder chains.
+- **Expected:** `text` taking a `TextView` on a `Vector<u8>` builder, where no check is needed, or a `bytes(…)` step.
+- **Workaround:** separate `extend` calls between chains (`src/writer.cee`, `appendDeclarations`).
+
+## 13. `Vector<u8>.extend` does not take a string literal
+
+- **What:** `v.extend("INSERT BULK ")` is N0205 ("expected 'Slice<u8>', found 'StringView'"). ADR 0237 lets a
+  literal be a byte needle for `indexOf`, `startsWith` and the like, but not the argument of `extend`.
+- **Expected:** a string literal accepted where a `Slice<u8>` is expected, as it already is where a
+  `ByteStringView` is.
+- **Workaround:** `"…".bytes()` (still in `src/rows.cee`'s JSON and Markdown formatters), or the text
+  builder.
+
+## 14. No way to decode into a `String`'s own buffer
+
+- **What:** `Utf16.decodeInto(bytes, out: borrow mut String)` cannot write UTF-8 straight into `out`: there is no
+  checked way to lend a `String`'s bytes for writing, and through a `borrow mut String` there is no `take` or swap to
+  hand its buffer to `intoBytes`/`String.fromUtf8` and back. It decodes into a temporary vector, then
+  `appendUtf8` checks and copies it: on text whose characters vary in width at random, that costs more than the
+  per-character `appendChar` it replaced (`tools/README.md`, textbench).
+- **Expected:** `s.appendWith(maxBytes, (d: SliceMut<u8>) => written)` that checks the written bytes once in place,
+  or a `take`/`replace` for a `String` behind a `borrow mut`.
+- **Workaround:** the temporary vector (`src/text.cee`).

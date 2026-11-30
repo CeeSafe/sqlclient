@@ -28,15 +28,13 @@ await db.batch("CREATE TABLE #work (id int)")?;   // no parameters: a plain batc
 
 ## Getting started
 
-sqlclient needs [ceesafec](https://github.com/CeeSafe/CeeSafe) 0.47.1 or later, OpenSSL 3 (on macOS, Homebrew's
-`openssl@3`), and the `tls` package from [CeeSafeLibs](https://github.com/CeeSafe/CeeSafeLibs), which it finds at
-`../../CeeSafeLibs/tls`. Clone both into one directory, a level apart:
+sqlclient needs [ceesafec](https://github.com/CeeSafe/CeeSafe) 0.95.15 or later, OpenSSL 3 (on macOS, Homebrew's
+`openssl@3`), and the `tls` package from [CeeSafeLibs](https://github.com/CeeSafe/CeeSafeLibs), which `ceesafec
+fetch` downloads at the commit `ceesafe.toml` pins:
 
 ```sh
-mkdir -p ~/src/apps && cd ~/src
-git clone https://github.com/CeeSafe/CeeSafeLibs.git
-git clone https://github.com/CeeSafe/sqlclient.git apps/sqlclient
-cd apps/sqlclient && ceesafec fetch && ceesafec check
+git clone https://github.com/CeeSafe/sqlclient.git
+cd sqlclient && ceesafec fetch && ceesafec check
 ```
 
 Then depend on it from your package:
@@ -537,8 +535,8 @@ network). sqlclient used 2x to 63x less CPU per operation and about a sixth of t
 | a 16 MB `varbinary(max)` streamed (`GetStream`) | 13 ms | 79 ms | 15 MB vs 102 MB |
 
 
-[`CEESAFE_FINDINGS.md`](CEESAFE_FINDINGS.md) lists the gaps and bugs in CeeSafe met during the port; all are fixed
-in ceesafec 0.47.0 and 0.47.1.
+[`CEESAFE_FINDINGS.md`](CEESAFE_FINDINGS.md) lists the gaps and bugs in CeeSafe met during the port, all fixed in
+ceesafec 0.47.0 and 0.47.1, and the gaps met since.
 
 ## Licence
 
