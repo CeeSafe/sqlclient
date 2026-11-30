@@ -40,29 +40,62 @@ When the server is far away, a scenario that waits on round trips takes as long 
 time says little about the client. The CPU time per iteration is then the measure of the client's own cost, and
 the whole-process CPU and memory are the cost of running it.
 
-## Results, 2026-11-15
+## Results, 2026-11-30
 
-Apple Silicon Mac (macOS 27), sqlclient built with ceesafec 0.47.1, Microsoft.Data.SqlClient 6.1.1 on .NET 10, SQL
-Server 2025 about 98 ms away (ping), the whole session encrypted. Three rounds; medians over every timed iteration.
-`results/` holds this run; `../tools/benchmark-results/` the earlier ones.
+Apple Silicon Mac (macOS 27), sqlclient built with ceesafec 0.95.31, Microsoft.Data.SqlClient 6.1.1 on .NET 10, SQL
+Server 2025 about 98 ms away, the whole session encrypted, nothing else running. Three rounds; medians over every
+timed iteration. `results/` holds this run; `../tools/benchmark-results/` the earlier ones (the 2026-11-15 three-round
+run, with ceesafec 0.47.1, in `2026-11-15-three-rounds/`).
 
 | Scenario | sqlclient | MDS | sqlclient CPU / iteration | MDS CPU / iteration | MDS ÷ sqlclient CPU | sqlclient peak RSS | MDS peak RSS |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `connect` | 698 ms | 694 ms | 2.00 ms | 40.48 ms | 20x | 16 MB | 90 MB |
-| `select1` | 107 ms | 105 ms | 0.10 ms | 6.06 ms | 60x | 15 MB | 97 MB |
-| `param` | 104 ms | 110 ms | 0.11 ms | 7.24 ms | 63x | 15 MB | 100 MB |
-| `rows` | 442 ms | 449 ms | 23.90 ms | 52.71 ms | 2x | 17 MB | 105 MB |
-| `insert` | 10999 ms | 11050 ms | 9.02 ms | 42.16 ms | 5x | 15 MB | 101 MB |
-| `batch` | 353 ms | 357 ms | 0.46 ms | 26.36 ms | 58x | 16 MB | 94 MB |
-| `stream` | 792 ms | 790 ms | 13.43 ms | 78.58 ms | 6x | 15 MB | 102 MB |
-| `bigvalue` | 610 ms | 767 ms | 12.34 ms | 64.23 ms | 5x | 28 MB | 147 MB |
-| `json` | 168 ms | 161 ms | 7.41 ms | 45.51 ms | 6x | 18 MB | 109 MB |
-| `pool` | 2966 ms | 3053 ms | 14.92 ms | 122.07 ms | 8x | 19 MB | 105 MB |
+| `connect` | 742 ms | 739 ms | 2.07 ms | 31.99 ms | 15x | 16 MB | 90 MB |
+| `select1` | 120 ms | 111 ms | 0.11 ms | 5.97 ms | 56x | 15 MB | 97 MB |
+| `param` | 118 ms | 118 ms | 0.12 ms | 7.59 ms | 65x | 15 MB | 100 MB |
+| `rows` | 512 ms | 478 ms | 27.85 ms | 58.75 ms | 2x | 17 MB | 106 MB |
+| `insert` | 12589 ms | 12853 ms | 12.99 ms | 64.80 ms | 5x | 15 MB | 101 MB |
+| `batch` | 399 ms | 394 ms | 0.44 ms | 27.63 ms | 63x | 16 MB | 94 MB |
+| `stream` | 865 ms | 903 ms | 31.75 ms | 60.07 ms | 2x | 16 MB | 102 MB |
+| `bigvalue` | 2018 ms | 1939 ms | 15.90 ms | 116.66 ms | 7x | 32 MB | 149 MB |
+| `json` | 180 ms | 187 ms | 2.80 ms | 34.64 ms | 12x | 18 MB | 109 MB |
+| `pool` | 3220 ms | 3247 ms | 17.69 ms | 159.29 ms | 9x | 19 MB | 105 MB |
 
 Every scenario returned the same checksum from both clients. Wall times are within the network's noise for every
-scenario: with a 98 ms round trip, each client spends nearly all its time waiting (`json` and `bigvalue` swing by a
-round trip or two between runs, for either client). `batch` shows what round trips cost: the same 100 INSERTs take
-11 s one by one and 0.35 s as one batch, with either client. sqlclient uses 2x (`rows`) to 63x (`param`) less CPU per
-operation, and about a sixth of the memory; `stream` keeps a 16 MB value at the process's baseline of 15 MB. MDS's
-whole-process CPU, start-up and JIT included, is 0.4 to 1.7 s per scenario's run; sqlclient's is under 0.2 s. Run it
-against a server on the same machine or network to see throughput instead of latency.
+scenario: with a 98 ms round trip, each client spends nearly all its time waiting. `bigvalue` took about 2 s with
+either client this time, against 0.6 to 0.8 s on 2026-11-15: the network, not the clients. `batch` shows what round
+trips cost: the same 100 INSERTs take 12.6 s one by one and 0.4 s as one batch, with either client. sqlclient uses 2x
+(`rows`, `stream`) to 65x (`param`) less CPU per operation, and about a sixth of the memory; `stream` keeps a 16 MB
+value at the process's baseline. MDS's whole-process CPU, start-up and JIT included, is 0.5 to 2.0 s per scenario's
+run; sqlclient's is at most 0.2 s.
+
+CPU per iteration against a remote server varies a good deal from run to run, for both clients: `stream`'s was 13 ms
+on 2026-11-15 and 32 ms here, `rows`' ranged from 24 to 73 ms over the twenty processes of the follow-up below. Compare runs made side
+by side, as the next section does, rather than runs made on different days. Run it against a server on the same
+machine or network to see throughput instead of latency.
+
+## The compiler and the code, side by side
+
+The same benchmark program in three builds, run alternately (the order rotating each round) against the same server
+on 2026-11-30, five rounds, with `tls` at the same commit in all three: A is sqlclient before the move to ceesafec 0.95
+(commit 06a836b) built with ceesafec 0.47.1; B is the same code built with 0.95.31; C is sqlclient after it (commit
+4440439: `@from` errors, the text builder, the rewritten text converters) built with 0.95.31. Medians of CPU per
+iteration; all three read the same values.
+
+| Scenario | A: before, 0.47.1 | B: before, 0.95.31 | C: after, 0.95.31 | A ÷ B (compiler) | B ÷ C (code) |
+|---|---:|---:|---:|---:|---:|
+| `connect` | 1.27 ms | 1.40 ms | 1.35 ms | 0.90x | 1.04x |
+| `select1` | 0.11 ms | 0.11 ms | 0.11 ms | 0.98x | 1.02x |
+| `param` | 0.11 ms | 0.11 ms | 0.11 ms | 0.99x | 1.00x |
+| `rows` | 25.74 ms | 25.04 ms | 27.06 ms | 1.03x | 0.93x |
+| `batch` | 0.58 ms | 0.53 ms | 0.53 ms | 1.09x | 1.01x |
+| `stream` | 19.79 ms | 19.16 ms | 18.29 ms | 1.03x | 1.05x |
+| `bigvalue` | 16.33 ms | 13.84 ms | 14.00 ms | 1.18x | 0.99x |
+| `json` | 3.03 ms | 2.65 ms | 3.43 ms | 1.15x | 0.77x |
+| `pool` | 17.67 ms | 18.39 ms | 19.80 ms | 0.96x | 0.93x |
+
+The newer compiler takes 8 to 15% off `batch`, `bigvalue` and `json`, costs `connect` about 10%, and leaves the
+rest within the noise. The
+code's changes are neutral end to end: the two that looked slower, `json` and `rows`, measured 1.02x and 1.01x in
+C's favour when B and C alone ran ten more alternating rounds of them. The rewritten text converters are up to 7x
+faster on their own (`../tools/README.md`, textbench), but decoding text is too small a part of each operation's CPU,
+next to TLS and the token loop, to show here.

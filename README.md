@@ -519,21 +519,25 @@ The live tests (checked against SQL Server 2025) cover:
 
 ## Benchmarks
 
-[`benchmarks/`](benchmarks/README.md) runs the same ten scenarios with sqlclient and with Microsoft.Data.SqlClient
-6.1.1 on .NET 10. Against a server 98 ms away, both took the same wall time (each spends it waiting on the
-network). sqlclient used 2x to 63x less CPU per operation and about a sixth of the memory:
+[`benchmarks/`](benchmarks/README.md) runs the same ten scenarios with sqlclient (built with ceesafec 0.95.31) and
+with Microsoft.Data.SqlClient 6.1.1 on .NET 10. Against a server 98 ms away, both took the same wall time (each spends
+it waiting on the network). sqlclient used 2x to 65x less CPU per operation and about a sixth of the memory
+(2026-11-30):
 
 | Scenario | sqlclient CPU / op | Microsoft.Data.SqlClient CPU / op | Peak RSS |
 |---|---:|---:|---:|
-| open a connection (TLS, login) | 2.0 ms | 40 ms | 16 MB vs 90 MB |
-| `SELECT 1` | 0.10 ms | 6.1 ms | 15 MB vs 97 MB |
-| a parameterized lookup | 0.11 ms | 7.2 ms | 15 MB vs 100 MB |
-| 100,000 rows, six types | 24 ms | 53 ms | 17 MB vs 105 MB |
-| 1 MB `nvarchar(max)` round trip | 12 ms | 64 ms | 28 MB vs 147 MB |
-| 16 tasks × 25 queries through a pool | 15 ms | 122 ms | 19 MB vs 105 MB |
-| 100 INSERTs as one batch (`SqlBatch`) | 0.46 ms | 26 ms | 16 MB vs 94 MB |
-| a 16 MB `varbinary(max)` streamed (`GetStream`) | 13 ms | 79 ms | 15 MB vs 102 MB |
+| open a connection (TLS, login) | 2.1 ms | 32 ms | 16 MB vs 90 MB |
+| `SELECT 1` | 0.11 ms | 6.0 ms | 15 MB vs 97 MB |
+| a parameterized lookup | 0.12 ms | 7.6 ms | 15 MB vs 100 MB |
+| 100,000 rows, six types | 28 ms | 59 ms | 17 MB vs 106 MB |
+| 1 MB `nvarchar(max)` round trip | 16 ms | 117 ms | 32 MB vs 149 MB |
+| 16 tasks × 25 queries through a pool | 18 ms | 159 ms | 19 MB vs 105 MB |
+| 100 INSERTs as one batch (`SqlBatch`) | 0.44 ms | 28 ms | 16 MB vs 94 MB |
+| a 16 MB `varbinary(max)` streamed (`GetStream`) | 32 ms | 60 ms | 16 MB vs 102 MB |
 
+CPU per operation varies a good deal between runs against a remote server (`stream`'s was 13 ms on 2026-11-15, 32
+ms in this run); [`benchmarks/README.md`](benchmarks/README.md) has every scenario and a like-for-like comparison of
+the compilers and of the code before and after the move to ceesafec 0.95.
 
 [`CEESAFE_FINDINGS.md`](CEESAFE_FINDINGS.md) lists the gaps and bugs in CeeSafe met during the port, all fixed in
 ceesafec 0.47.0 and 0.47.1, and the gaps met since.
