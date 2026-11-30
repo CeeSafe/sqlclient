@@ -146,7 +146,7 @@ struct LoginFields<region r> {
 fn buildLogin7(fields: borrow LoginFields, out: borrow mut Vector<u8>) -> Result<void, MsSqlError> {
     out.clear();
     let fixed: usize = 94;
-    allocated(out.resize(fixed, 0))?;
+    out.resize(fixed, 0)?;
     let w = out.viewMut();
     w.writeLE(4, TDS_VERSION_7_4);
     w.writeLE(8, fields.packetSize);
@@ -172,7 +172,7 @@ fn buildLogin7(fields: borrow LoginFields, out: borrow mut Vector<u8>) -> Result
     // The extension: a four-byte offset of the FeatureExt block, which goes at the very end.
     let extensionAt = out.length;
     if (fields.features.length > 0) {
-        allocated(out.resize(out.length + 4, 0))?;
+        out.resize(out.length + 4, 0)?;
         let e = out.viewMut();
         e.writeLE(56, truncate<u16>(extensionAt));
         e.writeLE(58, 4u16);
@@ -188,10 +188,10 @@ fn buildLogin7(fields: borrow LoginFields, out: borrow mut Vector<u8>) -> Result
         return Err(MsSqlError.TooLarge);
     }
     let sspiAt = out.length;
-    allocated(out.extend(fields.sspi))?;
+    out.extend(fields.sspi)?;
     if (fields.features.length > 0) {
         let featuresAt = out.length;
-        allocated(out.extend(fields.features))?;
+        out.extend(fields.features)?;
         out.viewMut().writeLE(extensionAt, truncate<u32>(featuresAt));
     }
     let total = out.length;
@@ -219,7 +219,7 @@ fn putLoginText(
     obfuscate: bool,
 ) -> Result<usize, MsSqlError> {
     let start = out.length;
-    allocated(Utf16.encode(text, out))?;
+    Utf16.encode(text, out)?;
     let units = (out.length - start) / 2;
     if (units > 128 && slot != 44) {
         return Err(MsSqlError.TooLarge);
@@ -373,23 +373,21 @@ fn ntlmAuthenticate(
     let info = challengeBytes[challenge.infoAt..challenge.infoAt + challenge.infoLength];
     var nt = Vector<u8>.create();
     var lm = Vector<u8>.create();
-    allocated(
-        ntlmV2Responses(user, domain, password, challenge, info, clientChallenge[..], timestamp, mut nt, mut lm),
-    )?;
+    ntlmV2Responses(user, domain, password, challenge, info, clientChallenge[..], timestamp, mut nt, mut lm)?;
     if (serverTime != 0) {
         // With the server's time in the target information, the LM response is 24 zero bytes (MS-NLMP 3.1.5.1.2).
         lm.clear();
-        allocated(lm.resize(24, 0))?;
+        lm.resize(24, 0)?;
     }
     var domainBytes = Vector<u8>.create();
     var userBytes = Vector<u8>.create();
     var hostBytes = Vector<u8>.create();
-    allocated(Utf16.encode(domain, mut domainBytes))?;
-    allocated(Utf16.encode(user, mut userBytes))?;
-    allocated(Utf16.encode(workstation, mut hostBytes))?;
+    Utf16.encode(domain, mut domainBytes)?;
+    Utf16.encode(user, mut userBytes)?;
+    Utf16.encode(workstation, mut hostBytes)?;
     out.clear();
     let header: usize = 64;
-    allocated(out.resize(header, 0))?;
+    out.resize(header, 0)?;
     out.viewMut()[0..8].copyFrom(NTLM_SIGNATURE[..]);
     out.viewMut().writeLE(8, 3u32);
     // The payload in the order the fields' descriptors come: LM, NT, domain, user, workstation, session key.
@@ -408,7 +406,7 @@ fn putSecurityBuffer(out: borrow mut Vector<u8>, slot: usize, bytes: Slice<u8>) 
         return Err(MsSqlError.TooLarge);
     }
     let at = out.length;
-    allocated(out.extend(bytes))?;
+    out.extend(bytes)?;
     let w = out.viewMut();
     w.writeLE(slot, truncate<u16>(bytes.length));
     w.writeLE(slot + 2, truncate<u16>(bytes.length));
@@ -515,17 +513,17 @@ fn addFedAuth(
 ) -> Result<void, MsSqlError> {
     out.clear();
     if (others.length > 0) {
-        allocated(out.extend(others[0..others.length - 1]))?; // without its terminator
+        out.extend(others[0..others.length - 1])?; // without its terminator
     }
     let tokenBytes = Utf16.encodedLength(token);
     let dataLength = 1 + 4 + tokenBytes + (if (answer.hasNonce) 32usize else 0usize);
-    allocated(out.push(FEATURE_FEDAUTH))?;
-    allocated(out.pushLE(truncate<u32>(dataLength)))?;
-    allocated(out.push((FEDAUTH_LIBRARY_SECURITY_TOKEN << 1) | (if (answer.fedAuthRequired) 1u8 else 0u8)))?;
-    allocated(out.pushLE(truncate<u32>(tokenBytes)))?;
-    allocated(Utf16.encode(token, out))?;
+    out.push(FEATURE_FEDAUTH)?;
+    out.pushLE(truncate<u32>(dataLength))?;
+    out.push((FEDAUTH_LIBRARY_SECURITY_TOKEN << 1) | (if (answer.fedAuthRequired) 1u8 else 0u8))?;
+    out.pushLE(truncate<u32>(tokenBytes))?;
+    Utf16.encode(token, out)?;
     if (answer.hasNonce) {
-        allocated(out.extend(answer.nonce[..]))?;
+        out.extend(answer.nonce[..])?;
     }
-    return allocated(out.push(0xFF));
+    return Ok(out.push(0xFF)?);
 }

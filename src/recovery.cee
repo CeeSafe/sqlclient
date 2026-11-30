@@ -53,20 +53,20 @@ fn stateRecordAt(bytes: Slice<u8>, at: usize) -> Result<MsStateRecord?, MsSqlErr
 
 /// A record: the id, the length (one byte, or 0xFF and four), the value.
 fn putStateRecord(out: borrow mut Vector<u8>, id: u8, value: Slice<u8>) -> Result<void, MsSqlError> {
-    allocated(out.push(id))?;
+    out.push(id)?;
     if (value.length < 0xFF) {
-        allocated(out.push(truncate<u8>(value.length)))?;
+        out.push(truncate<u8>(value.length))?;
     } else {
-        allocated(out.push(0xFF))?;
-        allocated(out.pushLE(truncate<u32>(value.length)))?;
+        out.push(0xFF)?;
+        out.pushLE(truncate<u32>(value.length))?;
     }
-    return allocated(out.extend(value));
+    return Ok(out.extend(value)?);
 }
 
 /// A collation as recovery data has it: its length (0 when none or unchanged), then its five bytes.
 fn putRecoveryCollation(out: borrow mut Vector<u8>, collation: Slice<u8>) -> Result<void, MsSqlError> {
-    allocated(out.push(truncate<u8>(collation.length)))?;
-    return allocated(out.extend(collation));
+    out.push(truncate<u8>(collation.length))?;
+    return Ok(out.extend(collation)?);
 }
 
 /// What a connection keeps to recover its session.
@@ -100,9 +100,9 @@ impl MsSessionRecovery {
     /// The FeatureExt block of a first login: session recovery asked for, nothing to recover.
     fn request(out: borrow mut Vector<u8>) -> Result<void, MsSqlError> {
         out.clear();
-        allocated(out.push(FEATURE_SESSION_RECOVERY))?;
-        allocated(out.pushLE(0u32))?;
-        return allocated(out.push(FEATURE_TERMINATOR));
+        out.push(FEATURE_SESSION_RECOVERY)?;
+        out.pushLE(0u32)?;
+        return Ok(out.push(FEATURE_TERMINATOR)?);
     }
 
     /// The server's acknowledgement, with the session's states: the initial ones on a first login, the recovered
@@ -111,7 +111,7 @@ impl MsSessionRecovery {
         this.acknowledged = true;
         if (!reconnecting) {
             this.initialStates.clear();
-            return allocated(this.initialStates.extend(data));
+            return Ok(this.initialStates.extend(data)?);
         }
         var at: usize = 0;
         loop {
@@ -139,14 +139,14 @@ impl MsSessionRecovery {
         for (k in 0..this.states.length) {
             if (this.states[k].id == id) {
                 this.states[k].data.clear();
-                allocated(this.states[k].data.extend(value))?;
+                this.states[k].data.extend(value)?;
                 this.states[k].recoverable = recoverable;
                 return Ok();
             }
         }
         var data = Vector<u8>.create();
-        allocated(data.extend(value))?;
-        return allocated(this.states.push(MsSessionState { id: id, data: data, recoverable: recoverable }));
+        data.extend(value)?;
+        return Ok(this.states.push(MsSessionState { id: id, data: data, recoverable: recoverable })?);
     }
 
     /// Records the session as the first login left it.
@@ -157,9 +157,9 @@ impl MsSessionRecovery {
         collation: [u8; 5],
     ) -> Result<void, MsSqlError> {
         this.initialDatabase.clear();
-        allocated(this.initialDatabase.append(database))?;
+        this.initialDatabase.append(database)?;
         this.initialLanguage.clear();
-        allocated(this.initialLanguage.append(language))?;
+        this.initialLanguage.append(language)?;
         this.initialCollation = collation;
         this.states.clear();
         return Ok();
@@ -190,7 +190,7 @@ impl MsSessionRecovery {
         putBVarchar(mut initial, this.initialDatabase.view().bytes())?;
         putRecoveryCollation(mut initial, this.initialCollation[..])?;
         putBVarchar(mut initial, this.initialLanguage.view().bytes())?;
-        allocated(initial.extend(this.initialStates.view()))?;
+        initial.extend(this.initialStates.view())?;
         var current = Vector<u8>.create();
         putBVarchar(mut current, if (database == this.initialDatabase.view()) "".bytes() else database.bytes())?;
         let unchanged: Slice<u8> = [];
@@ -205,13 +205,13 @@ impl MsSessionRecovery {
             }
         }
         out.clear();
-        allocated(out.push(FEATURE_SESSION_RECOVERY))?;
-        allocated(out.pushLE(truncate<u32>(4 + initial.length + 4 + current.length)))?;
-        allocated(out.pushLE(truncate<u32>(initial.length)))?;
-        allocated(out.extend(initial.view()))?;
-        allocated(out.pushLE(truncate<u32>(current.length)))?;
-        allocated(out.extend(current.view()))?;
-        return allocated(out.push(FEATURE_TERMINATOR));
+        out.push(FEATURE_SESSION_RECOVERY)?;
+        out.pushLE(truncate<u32>(4 + initial.length + 4 + current.length))?;
+        out.pushLE(truncate<u32>(initial.length))?;
+        out.extend(initial.view())?;
+        out.pushLE(truncate<u32>(current.length))?;
+        out.extend(current.view())?;
+        return Ok(out.push(FEATURE_TERMINATOR)?);
     }
 
     /// Whether state `id` was `value` when the session began.

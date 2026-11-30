@@ -172,7 +172,7 @@ async fn once(
     if (scenario == "pool") {
         // POOL_TASKS tasks at once, each POOL_QUERIES queries on a leased connection.
         var total: u64 = 0;
-        await Async.scope(MsSqlError.OutOfMemory, (s) => {
+        await Async.scope(MsSqlError.OutOfMemory(AllocError.OutOfMemory), (s) => {
             for (t in 0..POOL_TASKS) {
                 s.spawn(async move () => {
                     let noParams = MsSqlParams.create();

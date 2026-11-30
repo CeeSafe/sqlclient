@@ -41,8 +41,8 @@ public struct MsSqlBatch {
             return Err(MsSqlError.Config);
         }
         var owned = String.create();
-        allocated(owned.append(text))?;
-        return allocated(this.commands.push(MsBatchCommand { text: owned, params: params, procedure: procedure }));
+        owned.append(text)?;
+        return Ok(this.commands.push(MsBatchCommand { text: owned, params: params, procedure: procedure })?);
     }
 
     /// How many commands.

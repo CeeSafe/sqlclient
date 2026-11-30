@@ -4,10 +4,11 @@ import tls.TlsErrors;
 /// What went wrong in a SQL Server operation.
 public enum MsSqlError {
     /// The socket failed, or the operation was cancelled.
-    Io(AsyncError),
+    @from Io(AsyncError),
     /// TLS failed: the handshake, the server's certificate, or the session afterwards.
-    Tls(TlsError),
-    OutOfMemory,
+    @from Tls(TlsError),
+    /// An allocation failed.
+    @from OutOfMemory(AllocError),
     /// The configuration asks for encryption and the server cannot encrypt, or the server requires encryption and
     /// the configuration turned it off.
     EncryptionRefused,
@@ -54,7 +55,7 @@ public struct MsSqlErrors {
             MsSqlError.Io(AsyncError.TimedOut) => { return "the network timed out"; }
             MsSqlError.Io(_) => { return "socket error"; }
             MsSqlError.Tls(_) => { return "TLS error"; }
-            MsSqlError.OutOfMemory => { return "out of memory"; }
+            MsSqlError.OutOfMemory(_) => { return "out of memory"; }
             MsSqlError.EncryptionRefused => { return "the server and the configuration disagree on encryption"; }
             MsSqlError.Login => { return "the server refused the login"; }
             MsSqlError.UnsupportedAuthentication => { return "unsupported authentication method"; }
@@ -99,13 +100,6 @@ impl MsSqlErrors {
     }
 }
 
-fn allocated(outcome: Result<void, AllocError>) -> Result<void, MsSqlError> {
-    match (outcome) {
-        Ok() => { return Ok(); }
-        Err(_) => { return Err(MsSqlError.OutOfMemory); }
-    }
-}
-
 /// An ERROR or INFO message from the server (MS-TDS 2.2.7.10, 2.2.7.13): a `RAISERROR`, a `PRINT`, a constraint
 /// violation, a login failure.
 @noncopy
@@ -144,7 +138,7 @@ fn readBVarchar(body: Slice<u8>, at: usize, end: usize, out: borrow mut String) 
     if (stop > end) {
         return Ok(null);
     }
-    allocated(Utf16.decodeInto(body[at + 1..stop], mut out))?;
+    Utf16.decodeInto(body[at + 1..stop], mut out)?;
     return Ok(Some(stop));
 }
 
@@ -162,7 +156,7 @@ fn parseMessage(body: Slice<u8>) -> Result<MsSqlMessage, MsSqlError> {
     if (textEnd > body.length) {
         return Err(MsSqlError.Protocol);
     }
-    allocated(Utf16.decodeInto(body[8..textEnd], mut m.message))?;
+    Utf16.decodeInto(body[8..textEnd], mut m.message)?;
     var at = readBVarchar(body, textEnd, body.length, mut m.server)? ?? { return Err(MsSqlError.Protocol); };
     at = readBVarchar(body, at, body.length, mut m.procedure)? ?? { return Err(MsSqlError.Protocol); };
     if (at + 4 <= body.length) {

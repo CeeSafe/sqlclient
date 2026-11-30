@@ -319,7 +319,7 @@ let pool = MsSqlPool.create(MsSqlConfig.parse(text)?, 4)?;    // or MsSqlPool.fr
 await squares(pool)?;
 
 async fn squares(pool: borrow MsSqlPool) -> Result<void, MsSqlError> {
-    await Async.scope(MsSqlError.OutOfMemory, (s) => {
+    await Async.scope(MsSqlError.OutOfMemory(AllocError.OutOfMemory), (s) => {
         for (t in 0..8) {
             s.spawn(async move () => {
                 var lease = await pool.acquire()?;     // waits while all four are leased

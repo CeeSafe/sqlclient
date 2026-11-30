@@ -34,14 +34,14 @@ fn putParamName(out: borrow mut Vector<u8>, name: Slice<u8>) -> Result<void, MsS
     if (units > 255) {
         return Err(MsSqlError.TooLarge);
     }
-    allocated(out.push(truncate<u8>(units)))?;
-    return allocated(Utf16.encode(text, out));
+    out.push(truncate<u8>(units))?;
+    return Ok(Utf16.encode(text, out)?);
 }
 
 /// An unnamed nvarchar input parameter holding `text` (sp_executesql's statement and declarations).
 fn putUnnamedText(out: borrow mut Vector<u8>, text: StringView, session: SessionText) -> Result<void, MsSqlError> {
-    allocated(out.push(0))?; // no name
-    allocated(out.push(0))?; // input
+    out.push(0)?; // no name
+    out.push(0)?; // input
     return putTextValue(out, text, session, false);
 }
 
@@ -54,23 +54,23 @@ fn putTextValue(
 ) -> Result<void, MsSqlError> {
     let length = Utf16.encodedLength(text);
     let long = !isNull && length > SHORT_VALUE;
-    allocated(out.push(0xE7))?;
-    allocated(out.pushLE(if (long) 0xFFFFu16 else 8000u16))?;
-    allocated(out.extend(session.collation[..]))?;
+    out.push(0xE7)?;
+    out.pushLE(if (long) 0xFFFFu16 else 8000u16)?;
+    out.extend(session.collation[..])?;
     if (isNull) {
-        return allocated(out.pushLE(0xFFFFu16));
+        return Ok(out.pushLE(0xFFFFu16)?);
     }
     if (long) {
-        allocated(out.pushLE(length as u64))?;
+        out.pushLE(length as u64)?;
         if (length > 0xFFFFFFFF) {
             return Err(MsSqlError.TooLarge);
         }
-        allocated(out.pushLE(truncate<u32>(length)))?;
-        allocated(Utf16.encode(text, out))?;
-        return allocated(out.pushLE(0u32));
+        out.pushLE(truncate<u32>(length))?;
+        Utf16.encode(text, out)?;
+        return Ok(out.pushLE(0u32)?);
     }
-    allocated(out.pushLE(truncate<u16>(length)))?;
-    return allocated(Utf16.encode(text, out));
+    out.pushLE(truncate<u16>(length))?;
+    return Ok(Utf16.encode(text, out)?);
 }
 
 /// A byte value of type `wire` (varchar 0xA7 with a collation, varbinary 0xA5 without): 8000 when it fits, else
@@ -83,25 +83,25 @@ fn putBytesValue(
     isNull: bool,
 ) -> Result<void, MsSqlError> {
     let long = !isNull && bytes.length > SHORT_VALUE;
-    allocated(out.push(wire))?;
-    allocated(out.pushLE(if (long) 0xFFFFu16 else 8000u16))?;
+    out.push(wire)?;
+    out.pushLE(if (long) 0xFFFFu16 else 8000u16)?;
     if (wire == 0xA7) {
-        allocated(out.extend(session.collation[..]))?;
+        out.extend(session.collation[..])?;
     }
     if (isNull) {
-        return allocated(out.pushLE(0xFFFFu16));
+        return Ok(out.pushLE(0xFFFFu16)?);
     }
     if (long) {
         if (bytes.length > 0xFFFFFFFF) {
             return Err(MsSqlError.TooLarge);
         }
-        allocated(out.pushLE(bytes.length as u64))?;
-        allocated(out.pushLE(truncate<u32>(bytes.length)))?;
-        allocated(out.extend(bytes))?;
-        return allocated(out.pushLE(0u32));
+        out.pushLE(bytes.length as u64)?;
+        out.pushLE(truncate<u32>(bytes.length))?;
+        out.extend(bytes)?;
+        return Ok(out.pushLE(0u32)?);
     }
-    allocated(out.pushLE(truncate<u16>(bytes.length)))?;
-    return allocated(out.extend(bytes));
+    out.pushLE(truncate<u16>(bytes.length))?;
+    return Ok(out.extend(bytes)?);
 }
 
 /// One parameter: name, status, TYPE_INFO, value.
@@ -113,7 +113,7 @@ fn putParam(
     scratch: borrow mut Vector<u8>,
 ) -> Result<void, MsSqlError> {
     putParamName(out, params.nameOf(p))?;
-    allocated(out.push(if (p.output) 0x01u8 else 0x00u8))?;
+    out.push(if (p.output) 0x01u8 else 0x00u8)?;
     let v = params.valueOf(p);
     let k = p.kind;
     if (k == P_BIGINT || k == P_INT || k == P_SMALLINT || k == P_TINYINT) {
@@ -130,26 +130,26 @@ fn putParam(
         return putFixed(out, 0x24, 16, v, p.isNull);
     }
     if (k == P_MONEY) {
-        allocated(out.push(0x6E))?;
-        allocated(out.push(8))?;
+        out.push(0x6E)?;
+        out.push(8)?;
         if (p.isNull) {
-            return allocated(out.push(0));
+            return Ok(out.push(0)?);
         }
         let units = truncate<u64>(v.readLE<i64>(0));
-        allocated(out.push(8))?;
-        allocated(out.pushLE(truncate<u32>(units >> 32)))?;
-        return allocated(out.pushLE(truncate<u32>(units)));
+        out.push(8)?;
+        out.pushLE(truncate<u32>(units >> 32))?;
+        return Ok(out.pushLE(truncate<u32>(units))?);
     }
     if (k == P_DECIMAL) {
-        allocated(out.push(0x6A))?;
-        allocated(out.push(17))?;
-        allocated(out.push(38))?;
-        allocated(out.push(p.scale))?;
+        out.push(0x6A)?;
+        out.push(17)?;
+        out.push(38)?;
+        out.push(p.scale)?;
         if (p.isNull) {
-            return allocated(out.push(0));
+            return Ok(out.push(0)?);
         }
-        allocated(out.push(17))?;
-        return allocated(out.extend(v));
+        out.push(17)?;
+        return Ok(out.extend(v)?);
     }
     if (k == P_NVARCHAR) {
         // Text was UTF-8 when it was added.
@@ -157,7 +157,7 @@ fn putParam(
     }
     if (k == P_VARCHAR) {
         scratch.clear();
-        if (!p.isNull && !allocated2(CodePages.encode(session.codePage, v, scratch))?) {
+        if (!p.isNull && !CodePages.encode(session.codePage, v, scratch)?) {
             return Err(MsSqlError.Config); // a character the server's code page cannot hold
         }
         return putBytesValue(out, 0xA7, scratch.view(), session, p.isNull);
@@ -167,24 +167,24 @@ fn putParam(
     }
     if (k == P_DATE || k == P_TIME || k == P_DATETIME2 || k == P_DATETIMEOFFSET || k == P_DATETIME ||
         k == P_SMALLDATETIME) {
-        allocated(putTemporalTypeInfo(out, k, p.scale))?;
+        putTemporalTypeInfo(out, k, p.scale)?;
         return putTemporalValue(out, k, v, p.isNull, p.scale);
     }
     if (k == P_XML) {
         // XML: no schema collection, the text as UTF-16 PLP.
-        allocated(out.push(0xF1))?;
-        allocated(out.push(0))?;
+        out.push(0xF1)?;
+        out.push(0)?;
         if (p.isNull) {
-            return allocated(out.pushLE(0xFFFFFFFFFFFFFFFFu64));
+            return Ok(out.pushLE(0xFFFFFFFFFFFFFFFFu64)?);
         }
         scratch.clear();
-        allocated(Utf16.encode(StringView.fromUtf8(v) ?? "", scratch))?;
-        allocated(out.pushLE(scratch.length as u64))?;
+        Utf16.encode(StringView.fromUtf8(v) ?? "", scratch)?;
+        out.pushLE(scratch.length as u64)?;
         if (scratch.length > 0) {
-            allocated(out.pushLE(truncate<u32>(scratch.length)))?;
-            allocated(out.extend(scratch.view()))?;
+            out.pushLE(truncate<u32>(scratch.length))?;
+            out.extend(scratch.view())?;
         }
-        return allocated(out.pushLE(0u32));
+        return Ok(out.pushLE(0u32)?);
     }
     if (k == P_TABLE) {
         return putTableValue(out, params, p, session, scratch);
@@ -230,22 +230,22 @@ fn putTemporalValue(
     scale: u8,
 ) -> Result<void, MsSqlError> {
     if (isNull) {
-        return allocated(out.push(0));
+        return Ok(out.push(0)?);
     }
     let days = v.readLE<u32>(0) as u64;
     let ticks = v.readLE<u64>(4);
     let offset = v.readLE<i16>(12) as i64;
     let tb = timeBytes(scale);
     if (k == P_DATE) {
-        allocated(out.push(3))?;
+        out.push(3)?;
         return putLittle(out, days, 3);
     }
     if (k == P_TIME) {
-        allocated(out.push(truncate<u8>(tb)))?;
+        out.push(truncate<u8>(tb))?;
         return putLittle(out, scaledTicks(ticks, scale), tb);
     }
     if (k == P_DATETIME2) {
-        allocated(out.push(truncate<u8>(tb + 3)))?;
+        out.push(truncate<u8>(tb + 3))?;
         putLittle(out, scaledTicks(ticks, scale), tb)?;
         return putLittle(out, days, 3);
     }
@@ -264,10 +264,10 @@ fn putTemporalValue(
         if (day < 0) {
             return Err(MsSqlError.Config);
         }
-        allocated(out.push(truncate<u8>(tb + 5)))?;
+        out.push(truncate<u8>(tb + 5))?;
         putLittle(out, scaledTicks(truncate<u64>(utc), scale), tb)?;
         putLittle(out, truncate<u64>(day), 3)?;
-        return allocated(out.pushLE(truncate<i16>(offset)));
+        return Ok(out.pushLE(truncate<i16>(offset))?);
     }
     if (k == P_SMALLDATETIME) {
         // Days since 1900, then minutes, rounded to the nearest (29.999 seconds and up rounds up).
@@ -280,9 +280,9 @@ fn putTemporalValue(
         if (day < 0 || day > 65535) {
             return Err(MsSqlError.Config);
         }
-        allocated(out.push(4))?;
-        allocated(out.pushLE(truncate<u16>(day)))?;
-        return allocated(out.pushLE(truncate<u16>(minutes)));
+        out.push(4)?;
+        out.pushLE(truncate<u16>(day))?;
+        return Ok(out.pushLE(truncate<u16>(minutes))?);
     }
     // datetime: days since 1900, then 1/300 seconds, rounded to the nearest.
     var day = truncate<i64>(days) - DAYS_0001_TO_1900;
@@ -291,16 +291,9 @@ fn putTemporalValue(
         t300 -= 25920000;
         day += 1;
     }
-    allocated(out.push(8))?;
-    allocated(out.pushLE(truncate<i32>(day)))?;
-    return allocated(out.pushLE(truncate<u32>(t300)));
-}
-
-fn allocated2(outcome: Result<bool, AllocError>) -> Result<bool, MsSqlError> {
-    match (outcome) {
-        Ok(b) => { return Ok(b); }
-        Err(_) => { return Err(MsSqlError.OutOfMemory); }
-    }
+    out.push(8)?;
+    out.pushLE(truncate<i32>(day))?;
+    return Ok(out.pushLE(truncate<u32>(t300))?);
 }
 
 /// A BYTELEN type of maximum length `size`, and its value (`size` bytes, or 0 for NULL).
@@ -311,19 +304,19 @@ fn putFixed(
     value: Slice<u8>,
     isNull: bool,
 ) -> Result<void, MsSqlError> {
-    allocated(out.push(wire))?;
-    allocated(out.push(size))?;
+    out.push(wire)?;
+    out.push(size)?;
     if (isNull) {
-        return allocated(out.push(0));
+        return Ok(out.push(0)?);
     }
-    allocated(out.push(size))?;
-    return allocated(out.extend(value[0..size as usize]));
+    out.push(size)?;
+    return Ok(out.extend(value[0..size as usize])?);
 }
 
 /// The low `count` bytes of `v`, little-endian.
 fn putLittle(out: borrow mut Vector<u8>, v: u64, count: usize) -> Result<void, MsSqlError> {
     for (k in 0..count) {
-        allocated(out.push(truncate<u8>(v >> truncate<u64>(k * 8))))?;
+        out.push(truncate<u8>(v >> truncate<u64>(k * 8)))?;
     }
     return Ok();
 }
@@ -404,7 +397,7 @@ fn putExecuteSql(
     session: SessionText,
 ) -> Result<void, MsSqlError> {
     out.clear();
-    allocated(putAllHeaders(out, descriptor))?;
+    putAllHeaders(out, descriptor)?;
     return putExecuteSqlCall(out, sql, params, session, true);
 }
 
@@ -417,15 +410,15 @@ fn putExecuteSqlCall(
     session: SessionText,
     declareAlways: bool,
 ) -> Result<void, MsSqlError> {
-    allocated(out.pushLE(0xFFFFu16))?; // a procedure by id
-    allocated(out.pushLE(PROC_EXECUTESQL))?;
-    allocated(out.pushLE(0u16))?; // option flags
+    out.pushLE(0xFFFFu16)?; // a procedure by id
+    out.pushLE(PROC_EXECUTESQL)?;
+    out.pushLE(0u16)?; // option flags
     putUnnamedText(out, sql, session)?;
     if (params.count() == 0 && !declareAlways) {
         return Ok();
     }
     var declarations = Vector<u8>.create();
-    allocated(appendDeclarations(params, mut declarations))?;
+    appendDeclarations(params, mut declarations)?;
     putUnnamedText(out, StringView.fromUtf8(declarations.view()) ?? "", session)?;
     var scratch = Vector<u8>.create();
     for (p in params.entryList()) {
@@ -443,7 +436,7 @@ fn putProcedureCall(
     session: SessionText,
 ) -> Result<void, MsSqlError> {
     out.clear();
-    allocated(putAllHeaders(out, descriptor))?;
+    putAllHeaders(out, descriptor)?;
     return putProcedureBody(out, name, params, session);
 }
 
@@ -458,9 +451,9 @@ fn putProcedureBody(
     if (units == 0 || units > 0xFFFE) {
         return Err(MsSqlError.Config);
     }
-    allocated(out.pushLE(truncate<u16>(units)))?;
-    allocated(Utf16.encode(name, out))?;
-    allocated(out.pushLE(0u16))?; // option flags
+    out.pushLE(truncate<u16>(units))?;
+    Utf16.encode(name, out)?;
+    out.pushLE(0u16)?; // option flags
     var scratch = Vector<u8>.create();
     for (p in params.entryList()) {
         putParam(out, params, p, session, mut scratch)?;
@@ -476,11 +469,11 @@ fn putBatch(
     session: SessionText,
 ) -> Result<void, MsSqlError> {
     out.clear();
-    allocated(putAllHeaders(out, descriptor))?;
+    putAllHeaders(out, descriptor)?;
     var first = true;
     for (command in batch.commandList()) {
         if (!first) {
-            allocated(out.push(0xFF))?;
+            out.push(0xFF)?;
         }
         first = false;
         if (command.procedure) {
@@ -587,39 +580,39 @@ fn putColumnValue(
     if (k == P_BIGINT || k == P_INT || k == P_SMALLINT || k == P_TINYINT || k == P_BIT || k == P_FLOAT ||
         k == P_REAL || k == P_GUID) {
         if (isNull) {
-            return allocated(out.push(0));
+            return Ok(out.push(0)?);
         }
-        allocated(out.push(truncate<u8>(v.length)))?;
-        return allocated(out.extend(v));
+        out.push(truncate<u8>(v.length))?;
+        return Ok(out.extend(v)?);
     }
     if (k == P_MONEY) {
         if (isNull) {
-            return allocated(out.push(0));
+            return Ok(out.push(0)?);
         }
         let units = truncate<u64>(v.readLE<i64>(0));
-        allocated(out.push(8))?;
-        allocated(out.pushLE(truncate<u32>(units >> 32)))?;
-        return allocated(out.pushLE(truncate<u32>(units)));
+        out.push(8)?;
+        out.pushLE(truncate<u32>(units >> 32))?;
+        return Ok(out.pushLE(truncate<u32>(units))?);
     }
     if (k == P_DECIMAL) {
         if (isNull) {
-            return allocated(out.push(0));
+            return Ok(out.push(0)?);
         }
         let size = decimalSize(c.precision) as usize;
-        allocated(out.push(truncate<u8>(size)))?;
-        return allocated(out.extend(v[0..size])); // the sign, then the magnitude's low bytes
+        out.push(truncate<u8>(size))?;
+        return Ok(out.extend(v[0..size])?); // the sign, then the magnitude's low bytes
     }
     if (k == P_NVARCHAR || k == P_VARCHAR || k == P_VARBINARY) {
         var bytes = v;
         if (k == P_NVARCHAR) {
             scratch.clear();
             if (!isNull) {
-                allocated(Utf16.encode(StringView.fromUtf8(v) ?? "", scratch))?;
+                Utf16.encode(StringView.fromUtf8(v) ?? "", scratch)?;
             }
             bytes = scratch.view();
         } else if (k == P_VARCHAR) {
             scratch.clear();
-            if (!isNull && !allocated2(CodePages.encode(session.codePage, v, scratch))?) {
+            if (!isNull && !CodePages.encode(session.codePage, v, scratch)?) {
                 return Err(MsSqlError.Config); // a character the server's code page cannot hold
             }
             bytes = scratch.view();
@@ -627,29 +620,29 @@ fn putColumnValue(
         if (c.length == 0) {
             // (max): PLP chunks, NULL as all ones.
             if (isNull) {
-                return allocated(out.pushLE(0xFFFFFFFFFFFFFFFFu64));
+                return Ok(out.pushLE(0xFFFFFFFFFFFFFFFFu64)?);
             }
             if (bytes.length > 0x7FFFFFFF) {
                 return Err(MsSqlError.TooLarge);
             }
             // PLP_UNKNOWN_LEN, as SqlClient sends: SQL Server's bulk load reads a PLP value with a known total
             // length as if more followed ("premature end-of-message"), so rows always give an unknown one.
-            allocated(out.pushLE(0xFFFFFFFFFFFFFFFEu64))?;
+            out.pushLE(0xFFFFFFFFFFFFFFFEu64)?;
             if (bytes.length > 0) {
-                allocated(out.pushLE(truncate<u32>(bytes.length)))?;
-                allocated(out.extend(bytes))?;
+                out.pushLE(truncate<u32>(bytes.length))?;
+                out.extend(bytes)?;
             }
-            return allocated(out.pushLE(0u32));
+            return Ok(out.pushLE(0u32)?);
         }
         if (isNull) {
-            return allocated(out.pushLE(0xFFFFu16));
+            return Ok(out.pushLE(0xFFFFu16)?);
         }
         let limit = if (k == P_NVARCHAR) c.length as usize * 2 else c.length as usize;
         if (bytes.length > limit) {
             return Err(MsSqlError.TooLarge);
         }
-        allocated(out.pushLE(truncate<u16>(bytes.length)))?;
-        return allocated(out.extend(bytes));
+        out.pushLE(truncate<u16>(bytes.length))?;
+        return Ok(out.extend(bytes)?);
     }
     return putTemporalValue(out, k, v, isNull, c.scale);
 }
@@ -667,7 +660,7 @@ fn putRows(
     var i: usize = 0;
     for (cell in cells.entryList()) {
         if (i == 0) {
-            allocated(out.push(rowToken))?;
+            out.push(rowToken)?;
         }
         putColumnValue(out, columns[i], cells.valueOf(cell), cell.isNull, session, scratch)?;
         i += 1;
@@ -691,9 +684,9 @@ fn putTableValue(
 ) -> Result<void, MsSqlError> {
     let table = params.tableOf(p);
     let quoted = params.valueOf(p)[8..]; // `[schema].[name]` or `[name]`
-    allocated(out.push(0xF3))?;
+    out.push(0xF3)?;
     // TVP_TYPENAME: no database, then the schema (or none) and the name, without their brackets.
-    allocated(out.push(0))?;
+    out.push(0)?;
     let text = StringView.fromUtf8(quoted) ?? "";
     match (text.indexOf("].[")) {
         Some(dot) => {
@@ -701,22 +694,22 @@ fn putTableValue(
             putBVarchar(out, quoted[dot + 3..quoted.length - 1])?;
         }
         null => {
-            allocated(out.push(0))?;
+            out.push(0)?;
             putBVarchar(out, quoted[1..quoted.length - 1])?;
         }
     }
     // TVP_COLMETADATA: each column nullable and nameless, as the type names them.
     let columns = table.columnList();
-    allocated(out.pushLE(truncate<u16>(columns.length)))?;
+    out.pushLE(truncate<u16>(columns.length))?;
     for (c in columns) {
-        allocated(out.pushLE(0u32))?;      // user type
-        allocated(out.pushLE(0x0001u16))?; // nullable
-        allocated(putColumnTypeInfo(out, c, session))?;
-        allocated(out.push(0))?; // no name
+        out.pushLE(0u32)?;      // user type
+        out.pushLE(0x0001u16)?; // nullable
+        putColumnTypeInfo(out, c, session)?;
+        out.push(0)?; // no name
     }
-    allocated(out.push(0x00))?;                   // TVP_END_TOKEN: no ordering
+    out.push(0x00)?;                              // TVP_END_TOKEN: no ordering
     putRows(out, table, 0x01, session, scratch)?; // TVP_ROW_TOKEN
-    return allocated(out.push(0x00));             // TVP_END_TOKEN
+    return Ok(out.push(0x00)?);                   // TVP_END_TOKEN
 }
 
 /// `column type` for each of `table`'s columns, in parentheses, as INSERT BULK declares them.
@@ -793,17 +786,17 @@ fn putBulkLoad(
 ) -> Result<void, MsSqlError> {
     out.clear();
     let columns = table.columnList();
-    allocated(out.push(0x81))?;
-    allocated(out.pushLE(truncate<u16>(columns.length)))?;
+    out.push(0x81)?;
+    out.pushLE(truncate<u16>(columns.length))?;
     for (i in 0..columns.length) {
         let c = columns[i];
-        allocated(out.pushLE(0u32))?;                                      // user type
-        allocated(out.pushLE(if (nullable[i]) 0x0005u16 else 0x0004u16))?; // read/write, and nullable or not
+        out.pushLE(0u32)?;                                      // user type
+        out.pushLE(if (nullable[i]) 0x0005u16 else 0x0004u16)?; // read/write, and nullable or not
         let fixed = if (nullable[i]) 0u8 else fixedType(c.kind);
         if (fixed != 0) {
-            allocated(out.push(fixed))?;
+            out.push(fixed)?;
         } else {
-            allocated(putColumnTypeInfo(out, c, session))?;
+            putColumnTypeInfo(out, c, session)?;
         }
         putBVarchar(out, table.columnName(c).bytes())?;
     }
@@ -813,7 +806,7 @@ fn putBulkLoad(
     var i: usize = 0;
     for (cell in cells.entryList()) {
         if (i == 0) {
-            allocated(out.push(0xD1))?; // ROW
+            out.push(0xD1)?; // ROW
         }
         let fixed = if (nullable[i]) 0u8 else fixedType(columns[i].kind);
         if (fixed != 0) {
@@ -823,7 +816,7 @@ fn putBulkLoad(
             // The value without its length: everything after the BYTELEN putColumnValue writes.
             value.clear();
             putColumnValue(mut value, columns[i], cells.valueOf(cell), false, session, mut scratch)?;
-            allocated(out.extend(value[1..]))?;
+            out.extend(value[1..])?;
         } else {
             putColumnValue(out, columns[i], cells.valueOf(cell), cell.isNull, session, mut scratch)?;
         }
@@ -832,8 +825,8 @@ fn putBulkLoad(
             i = 0;
         }
     }
-    allocated(out.push(0xFD))?; // DONE: final, no count
-    allocated(out.pushLE(0u16))?;
-    allocated(out.pushLE(0u16))?;
-    return allocated(out.pushLE(0u64));
+    out.push(0xFD)?; // DONE: final, no count
+    out.pushLE(0u16)?;
+    out.pushLE(0u16)?;
+    return Ok(out.pushLE(0u64)?);
 }

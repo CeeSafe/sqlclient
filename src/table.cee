@@ -121,15 +121,15 @@ public struct MsSqlTable {
             return Err(MsSqlError.Config);
         }
         let at = this.names.length;
-        allocated(this.names.extend(name.bytes()))?;
-        return allocated(this.columns.push(MsTableColumn {
+        this.names.extend(name.bytes())?;
+        return Ok(this.columns.push(MsTableColumn {
             nameAt: at,
             nameLength: name.length,
             kind: kind,
             length: length,
             precision: precision,
             scale: scale,
-        }));
+        })?);
     }
 
     /// How many columns.

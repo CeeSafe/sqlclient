@@ -131,7 +131,7 @@ public struct MsSqlConfig {
         c.retryCount = this.retryCount;
         c.retryMillis = this.retryMillis;
         replaceText(mut c.pinPath, this.pinPath.view())?;
-        allocated(c.pinDer.extend(this.pinDer.view()))?;
+        c.pinDer.extend(this.pinDer.view())?;
         replaceText(mut c.token, this.token.view())?;
         c.tlsConfig = match (borrow this.tlsConfig) {
             Some(t) => Some(t.clone()),
@@ -148,10 +148,10 @@ public struct MsSqlConfig {
         database: StringView,
     ) -> Result<MsSqlConfig, MsSqlError> {
         var config = MsSqlConfig.empty();
-        allocated(config.hostName.append(host))?;
-        allocated(config.userName.append(user))?;
-        allocated(config.secret.append(password))?;
-        allocated(config.databaseName.append(database))?;
+        config.hostName.append(host)?;
+        config.userName.append(user)?;
+        config.secret.append(password)?;
+        config.databaseName.append(database)?;
         config.portNumber = DEFAULT_PORT;
         config.finish()?;
         return Ok(config);
@@ -198,28 +198,22 @@ public struct MsSqlConfig {
     /// Loads the TLS configuration the settings call for.
     fn finish(borrow mut this) -> Result<void, MsSqlError> {
         if (this.application.length == 0) {
-            allocated(this.application.append("sqlclient"))?;
+            this.application.append("sqlclient")?;
         }
         if (this.workstationName.length == 0) {
             let host = Environment.variable("HOSTNAME") ?? "localhost";
-            allocated(this.workstationName.append(if (host.length > 0 && host.length <= 128) host else "localhost"))?;
+            this.workstationName.append(if (host.length > 0 && host.length <= 128) host else "localhost")?;
         }
         // A pinned certificate replaces the chain and name checks: it is compared after the handshake.
         let unchecked = this.trustCertificate || this.pinned();
-        var tlsConfig = match (if (unchecked) TlsConfig.clientWithoutRoots() else TlsConfig.client()) {
-            Ok(t) => t,
-            Err(e) => { return Err(MsSqlError.Tls(e)); }
-        };
+        var tlsConfig = (if (unchecked) TlsConfig.clientWithoutRoots() else TlsConfig.client())?;
         if (unchecked) {
             tlsConfig.verifyPeer(false);
         }
         match (this.encryptMode) {
             MsEncrypt.Strict => {
                 let protocols = ["tds/8.0"];
-                match (tlsConfig.alpn(protocols[..])) {
-                    Ok() => {}
-                    Err(e) => { return Err(MsSqlError.Tls(e)); }
-                }
+                tlsConfig.alpn(protocols[..])?;
             }
             _ => {}
         }
@@ -240,7 +234,7 @@ public struct MsSqlConfig {
             key.clear();
             value.clear();
             while (at < b.length && b[at] != '=' && b[at] != ';') {
-                allocated(key.push(b[at]))?;
+                key.push(b[at])?;
                 at += 1;
             }
             if (at >= b.length || b[at] == ';') {
@@ -262,7 +256,7 @@ public struct MsSqlConfig {
                 while (at < b.length) {
                     if (b[at] == quote) {
                         if (at + 1 < b.length && b[at + 1] == quote) {
-                            allocated(value.push(quote))?;
+                            value.push(quote)?;
                             at += 2;
                             continue;
                         }
@@ -270,7 +264,7 @@ public struct MsSqlConfig {
                         closed = true;
                         break;
                     }
-                    allocated(value.push(b[at]))?;
+                    value.push(b[at])?;
                     at += 1;
                 }
                 if (!closed) {
@@ -284,27 +278,21 @@ public struct MsSqlConfig {
                 }
             } else {
                 while (at < b.length && b[at] != ';') {
-                    allocated(value.push(b[at]))?;
+                    value.push(b[at])?;
                     at += 1;
                 }
             }
             at += 1; // ';'
             let k = StringView.fromUtf8(key.view()) ?? "";
-            let quotedValue = StringView.fromUtf8(value.view());
-            match (quotedValue) {
-                Some(v) => { this.set(k.trim(), v.trim())?; }
-                null => { return Err(MsSqlError.Config); }
-            }
+            let v = StringView.fromUtf8(value.view()) ?? { return Err(MsSqlError.Config); };
+            this.set(k.trim(), v.trim())?;
         }
         return Ok();
     }
 
     /// `sqlserver://user:password@host:port/instance?key=value&…`.
     fn readUrl(borrow mut this, url: StringView) -> Result<void, MsSqlError> {
-        var lo = match (url.indexOf("://")) {
-            Some(i) => i + 3,
-            null => { return Err(MsSqlError.Config); }
-        };
+        var lo = (url.indexOf("://") ?? { return Err(MsSqlError.Config); }) + 3;
         var hi = url.length;
         var queryAt = url.length;
         match (url[lo..].indexOfByte('?')) {
@@ -339,7 +327,7 @@ public struct MsSqlConfig {
         let authority = url[lo..hi];
         if (authority.startsWith("[")) {
             let close = authority.indexOfByte(']') ?? { return Err(MsSqlError.Config); };
-            allocated(this.hostName.append(authority[1..close]))?;
+            this.hostName.append(authority[1..close])?;
             let rest = authority[close + 1..];
             if (rest.length > 0) {
                 if (!rest.startsWith(":")) {
@@ -350,10 +338,10 @@ public struct MsSqlConfig {
         } else {
             match (authority.lastIndexOf(":")) {
                 Some(colon) => {
-                    allocated(this.hostName.append(authority[0..colon]))?;
+                    this.hostName.append(authority[0..colon])?;
                     this.portNumber = parsePort(authority[colon + 1..])?;
                 }
-                null => { allocated(this.hostName.append(authority))?; }
+                null => { this.hostName.append(authority)?; }
             }
         }
         if (queryAt < url.length) {
@@ -597,7 +585,7 @@ public struct MsSqlConfig {
         }
         match (server.indexOf("\\")) {
             Some(slash) => {
-                allocated(this.instanceName.append(server[slash + 1..].trim()))?;
+                this.instanceName.append(server[slash + 1..].trim())?;
                 server = server[0..slash].trim();
             }
             null => {}
@@ -628,10 +616,7 @@ public struct MsSqlConfig {
     /// instead of checking the chain and the name, a connection compares what the server presents with it, byte
     /// for byte. For a server with a self-signed certificate, safer than `TrustServerCertificate`.
     public fn setServerCertificate(borrow mut this, pemOrDer: Slice<u8>) -> Result<void, MsSqlError> {
-        match (TlsCertificates.der(pemOrDer, mut this.pinDer)) {
-            Ok() => {}
-            Err(e) => { return Err(MsSqlError.Tls(e)); }
-        }
+        TlsCertificates.der(pemOrDer, mut this.pinDer)?;
         this.pinPath.clear();
         return this.finish();
     }
@@ -654,34 +639,25 @@ public struct MsSqlConfig {
     async fn loadPin(borrow this, out: borrow mut Vector<u8>) -> Result<void, MsSqlError> {
         out.clear();
         if (this.pinDer.length > 0) {
-            return allocated(out.extend(this.pinDer.view()));
+            return Ok(out.extend(this.pinDer.view())?);
         }
         if (this.pinPath.length == 0) {
             return Ok();
         }
-        var file = match (await AsyncFiles.openRegular(this.pinPath.view())) {
-            Ok(f) => f,
-            Err(e) => { return Err(MsSqlError.Io(e)); }
-        };
+        var file = await AsyncFiles.openRegular(this.pinPath.view())?;
         var bytes = Vector<u8>.create();
         var buffer = [0u8; 4096];
         loop {
-            let n = match (await AsyncFiles.read(mut file, mut buffer[..])) {
-                Ok(n) => n,
-                Err(e) => { return Err(MsSqlError.Io(e)); }
-            };
+            let n = await AsyncFiles.read(mut file, mut buffer[..])?;
             if (n == 0) {
                 break;
             }
             if (bytes.length + n > 1048576) {
                 return Err(MsSqlError.TooLarge);
             }
-            allocated(bytes.extend(buffer[0..n]))?;
+            bytes.extend(buffer[0..n])?;
         }
-        match (TlsCertificates.der(bytes.view(), out)) {
-            Ok() => { return Ok(); }
-            Err(e) => { return Err(MsSqlError.Tls(e)); }
-        }
+        return Ok(TlsCertificates.der(bytes.view(), out)?);
     }
 
     /// Trusts the server's certificate without checking it, as `TrustServerCertificate=true`: for development
@@ -772,7 +748,7 @@ public struct MsSqlConfig {
 
 fn replaceText(target: borrow mut String, value: StringView) -> Result<void, MsSqlError> {
     target.clear();
-    return allocated(target.append(value));
+    return Ok(target.append(value)?);
 }
 
 /// Whether `key` is `name`, ignoring ASCII case and spaces, as ADO.NET does (`Connect Timeout`, `ConnectTimeout`).
@@ -852,7 +828,7 @@ fn percentDecode(text: StringView, out: borrow mut String) -> Result<void, MsSql
                 Some(h) => {
                     match (lo) {
                         Some(l) => {
-                            allocated(bytes.push((h << 4) | l))?;
+                            bytes.push((h << 4) | l)?;
                             i += 3;
                             continue;
                         }
@@ -865,11 +841,9 @@ fn percentDecode(text: StringView, out: borrow mut String) -> Result<void, MsSql
         if (b[i] == '%') {
             return Err(MsSqlError.Config);
         }
-        allocated(bytes.push(b[i]))?;
+        bytes.push(b[i])?;
         i += 1;
     }
-    match (StringView.fromUtf8(bytes.view())) {
-        Some(t) => { return allocated(out.append(t)); }
-        null => { return Err(MsSqlError.Config); }
-    }
+    let t = StringView.fromUtf8(bytes.view()) ?? { return Err(MsSqlError.Config); };
+    return Ok(out.append(t)?);
 }

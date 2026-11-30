@@ -8,15 +8,12 @@ async fn browseInstancePort(host: StringView, instance: StringView) -> Result<u1
     if (instance.length == 0 || instance.length > 32) {
         return Err(MsSqlError.Config);
     }
-    let addresses = match (await AsyncDns.resolve(host, 1434)) {
-        Ok(a) => a,
-        Err(e) => { return Err(MsSqlError.Io(e)); }
-    };
+    let addresses = await AsyncDns.resolve(host, 1434)?;
     // CLNT_UCAST_INST: 0x04, the instance's name, NUL.
     var request = Vector<u8>.create();
-    allocated(request.push(0x04))?;
-    allocated(request.extend(instance.bytes()))?;
-    allocated(request.push(0))?;
+    request.push(0x04)?;
+    request.extend(instance.bytes())?;
+    request.push(0)?;
     for (address in addresses.view()) {
         let local = match (address) {
             SocketAddress.V4(_, _) => SocketAddresses.v4Any(0),
@@ -31,14 +28,9 @@ async fn browseInstancePort(host: StringView, instance: StringView) -> Result<u1
             BROWSER_TIMEOUT_MS,
             MsSqlError.InstanceNotFound,
             async () => {
-                match (await socket.sendTo(request.view(), address)) {
-                    Ok() => {}
-                    Err(e) => { return Err(MsSqlError.Io(e)); }
-                }
-                match (await socket.recvFrom(mut answer[..])) {
-                    Ok(d) => { return Ok(d.length); }
-                    Err(e) => { return Err(MsSqlError.Io(e)); }
-                }
+                await socket.sendTo(request.view(), address)?;
+                let d = await socket.recvFrom(mut answer[..])?;
+                return Ok(d.length);
             },
         );
         match (got) {

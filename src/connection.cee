@@ -275,14 +275,14 @@ public struct MsSqlConnection {
                 Ok(c) => { return Ok(c); }
                 Err(e) => {
                     why.clear();
-                    allocated(why.append(failure.message.view()))?;
+                    why.append(failure.message.view())?;
                     if (!failure.transient || attempt >= config.connectRetryCount()) {
                         return Err(e);
                     }
                 }
             }
             attempt += 1;
-            ioResult(await Timer.sleep(config.connectRetryInterval()))?;
+            await Timer.sleep(config.connectRetryInterval())?;
         }
     }
 
@@ -314,17 +314,11 @@ public struct MsSqlConnection {
         plan: MsLoginPlan,
         failure: borrow mut MsLoginFailure,
     ) -> Result<MsSqlConnection, MsSqlError> {
-        let resolved = match (await AsyncDns.resolve(host, port)) {
-            Ok(a) => a,
-            Err(e) => { return Err(MsSqlError.Io(e)); }
-        };
+        let resolved = await AsyncDns.resolve(host, port)?;
         let addresses = preferred(resolved.view(), config.addressPreference())?;
         let tcp = if (config.multiSubnetFailover() && addresses.length > 1) await connectAny(addresses.view())?
             else await connectFirst(addresses.view())?;
-        match (tcp.setNoDelay(true)) {
-            Ok() => {}
-            Err(_) => {}
-        }
+        let _ = tcp.setNoDelay(true);
         var connection = MsSqlConnection.over(tcp, config.commandTimeout())?;
         connection.reconnecting = plan.reconnecting;
         match (await connection.login(config, host, plan)) {
@@ -334,7 +328,7 @@ public struct MsSqlConnection {
                     Some(m) => {
                         failure.transient = isTransient(m.number);
                         failure.message.clear();
-                        allocated(failure.message.append(m.message.view()))?;
+                        failure.message.append(m.message.view())?;
                     }
                     null => {}
                 }
@@ -345,9 +339,9 @@ public struct MsSqlConnection {
 
     fn over(tcp: AsyncTcpStream, commandMillis: u64) -> Result<MsSqlConnection, MsSqlError> {
         var input = Vector<u8>.create();
-        allocated(input.resize(READ_CHUNK, 0))?;
+        input.resize(READ_CHUNK, 0)?;
         var net = Vector<u8>.create();
-        allocated(net.resize(READ_CHUNK, 0))?;
+        net.resize(READ_CHUNK, 0)?;
         return Ok(MsSqlConnection {
             tcp: tcp,
             tls: null,
@@ -424,18 +418,18 @@ public struct MsSqlConnection {
         };
         match (config.encrypt()) {
             MsEncrypt.Strict => {
-                var engine = tlsEngine(tlsConfig, certificateHost)?;
+                var engine = TlsEngine.client(tlsConfig, certificateHost)?;
                 await this.handshakeRaw(mut engine)?;
                 checkPin(borrow engine, pin)?;
                 this.tls = engine;
-                buildPreLoginOrFail(ENCRYPT_ON, config.instance(), federated, mut this.output)?;
+                buildPreLogin(ENCRYPT_ON, config.instance(), federated, mut this.output)?;
                 await this.sendMessage(PKT_PRELOGIN)?;
                 await this.readWholeMessage()?;
                 answer = parsePreLogin(this.payload.view())?;
             }
             _ => {
                 let mandatory = config.encrypt() is MsEncrypt.Mandatory;
-                buildPreLoginOrFail(
+                buildPreLogin(
                     if (mandatory) ENCRYPT_ON else ENCRYPT_OFF,
                     config.instance(),
                     federated,
@@ -454,7 +448,7 @@ public struct MsSqlConnection {
                     level = 1;
                 }
                 if (level > 0) {
-                    var engine = tlsEngine(tlsConfig, certificateHost)?;
+                    var engine = TlsEngine.client(tlsConfig, certificateHost)?;
                     await this.handshakeWrapped(mut engine)?;
                     checkPin(borrow engine, pin)?;
                     this.tls = engine;
@@ -470,7 +464,7 @@ public struct MsSqlConnection {
             }
             addFedAuth(plan.features, config.accessToken(), answer, mut features)?;
         } else {
-            allocated(features.extend(plan.features))?;
+            features.extend(plan.features)?;
         }
         let windows = config.usesWindowsLogin() && !federated;
         var negotiate = Vector<u8>.create();
@@ -478,13 +472,13 @@ public struct MsSqlConnection {
             if (config.user().length == 0 || config.password().length == 0) {
                 return Err(MsSqlError.UnsupportedAuthentication);
             }
-            allocated(ntlmNegotiate(mut negotiate))?;
+            ntlmNegotiate(mut negotiate)?;
         }
         var serverName = String.create();
-        allocated(serverName.append(host))?;
+        serverName.append(host)?;
         if (config.instance().length > 0) {
-            allocated(serverName.append("\\"))?;
-            allocated(serverName.append(config.instance()))?;
+            serverName.append("\\")?;
+            serverName.append(config.instance())?;
         }
         let fields = LoginFields {
             hostName: config.workstation(),
@@ -534,17 +528,17 @@ public struct MsSqlConnection {
     /// TDS 7.x: the handshake's records travel in PRELOGIN packets.
     async fn handshakeWrapped(borrow mut this, engine: borrow mut TlsEngine) -> Result<void, MsSqlError> {
         loop {
-            let done = tlsResult(engine.handshake())?;
+            let done = engine.handshake()?;
             if (engine.pendingOutput() > 0) {
                 this.output.clear();
-                tlsResult(engine.takeAllOutput(mut this.output))?;
+                engine.takeAllOutput(mut this.output)?;
                 await this.sendMessage(PKT_PRELOGIN)?;
             }
             if (done) {
                 return Ok();
             }
             await this.readWholeMessage()?;
-            tlsResult(engine.feed(this.payload.view()))?;
+            engine.feed(this.payload.view())?;
             this.payload.clear();
             this.payStart = 0;
         }
@@ -553,22 +547,22 @@ public struct MsSqlConnection {
     /// TDS 8.0: TLS straight over TCP, before anything else.
     async fn handshakeRaw(borrow mut this, engine: borrow mut TlsEngine) -> Result<void, MsSqlError> {
         loop {
-            let done = tlsResult(engine.handshake())?;
+            let done = engine.handshake()?;
             if (engine.pendingOutput() > 0) {
                 this.cipher.clear();
-                tlsResult(engine.takeAllOutput(mut this.cipher))?;
-                ioResult(await this.tcp.write(this.cipher.view()))?;
+                engine.takeAllOutput(mut this.cipher)?;
+                await this.tcp.write(this.cipher.view())?;
             }
             if (done) {
                 return Ok();
             }
             let room = this.net.viewMut();
-            let n = ioResult(await this.tcp.read(room))?;
+            let n = await this.tcp.read(room)?;
             if (n == 0) {
                 return Err(MsSqlError.Closed);
             }
             let got = this.net.view();
-            tlsResult(engine.feed(got[0..n]))?;
+            engine.feed(got[0..n])?;
         }
     }
 
@@ -583,32 +577,32 @@ public struct MsSqlConnection {
             this.inStart = 0;
         }
         if (need > this.input.length) {
-            allocated(this.input.resize(need, 0))?;
+            this.input.resize(need, 0)?;
         } else if (this.inEnd == this.input.length) {
-            allocated(this.input.resize(this.input.length * 2, 0))?;
+            this.input.resize(this.input.length * 2, 0)?;
         }
         let at = this.inEnd;
         let room = this.input.viewMut();
         var n: usize = 0;
         var secure = false;
         match (borrow mut this.tls) {
-            null => { n = ioResult(await this.tcp.read(mut room[at..]))?; }
+            null => { n = await this.tcp.read(mut room[at..])?; }
             Some(engine) => {
                 secure = true;
                 loop {
-                    match (tlsResult(engine.read(mut room[at..]))?) {
+                    match (engine.read(mut room[at..])?) {
                         Some(got) => {
                             n = got;
                             break;
                         }
                         null => {
                             let raw = this.net.viewMut();
-                            let got = ioResult(await this.tcp.read(raw))?;
+                            let got = await this.tcp.read(raw)?;
                             if (got == 0) {
                                 return Err(MsSqlError.Closed);
                             }
                             let fed = this.net.view();
-                            tlsResult(engine.feed(fed[0..got]))?;
+                            engine.feed(fed[0..got])?;
                         }
                     }
                 }
@@ -631,14 +625,14 @@ public struct MsSqlConnection {
             Some(engine) => {
                 if (engine.pendingOutput() > 0) {
                     this.cipher.clear();
-                    tlsResult(engine.takeAllOutput(mut this.cipher))?;
+                    engine.takeAllOutput(mut this.cipher)?;
                     pending = true;
                 }
             }
             null => {}
         }
         if (pending) {
-            ioResult(await this.tcp.write(this.cipher.view()))?;
+            await this.tcp.write(this.cipher.view())?;
         }
         return Ok();
     }
@@ -648,17 +642,17 @@ public struct MsSqlConnection {
         var secure = false;
         match (borrow mut this.tls) {
             Some(engine) => {
-                tlsResult(engine.write(this.wire.view()))?;
+                engine.write(this.wire.view())?;
                 this.cipher.clear();
-                tlsResult(engine.takeAllOutput(mut this.cipher))?;
+                engine.takeAllOutput(mut this.cipher)?;
                 secure = true;
             }
             null => {}
         }
         if (secure) {
-            ioResult(await this.tcp.write(this.cipher.view()))?;
+            await this.tcp.write(this.cipher.view())?;
         } else {
-            ioResult(await this.tcp.write(this.wire.view()))?;
+            await this.tcp.write(this.wire.view())?;
         }
         this.wire.clear();
         return Ok();
@@ -680,20 +674,20 @@ public struct MsSqlConnection {
                 status = status | STATUS_RESET_CONNECTION;
                 this.resetPending = false;
             }
-            allocated(this.wire.push(kind))?;
-            allocated(this.wire.push(status))?;
-            allocated(this.wire.pushBE(truncate<u16>(n + 8)))?;
-            allocated(this.wire.pushBE(0u16))?; // SPID
-            allocated(this.wire.push(id))?;
-            allocated(this.wire.push(0))?; // window
-            allocated(this.wire.extend(this.output[at..at + n]))?;
+            this.wire.push(kind)?;
+            this.wire.push(status)?;
+            this.wire.pushBE(truncate<u16>(n + 8))?;
+            this.wire.pushBE(0u16)?; // SPID
+            this.wire.push(id)?;
+            this.wire.push(0)?; // window
+            this.wire.extend(this.output[at..at + n])?;
             id = id.wrappingAdd(1);
             at += n;
             // SQL Server reads one TDS packet per TLS record: each packet is encrypted on its own.
             var queued: usize = this.wire.length;
             match (borrow mut this.tls) {
                 Some(engine) => {
-                    tlsResult(engine.write(this.wire.view()))?;
+                    engine.write(this.wire.view())?;
                     this.wire.clear();
                     queued = engine.pendingOutput();
                 }
@@ -733,7 +727,7 @@ public struct MsSqlConnection {
             this.payStart = 0;
         }
         let from = this.inStart + 8;
-        allocated(this.payload.extend(this.input[from..this.inStart + length]))?;
+        this.payload.extend(this.input[from..this.inStart + length])?;
         this.inStart += length;
         if ((status & STATUS_EOM) != 0) {
             this.messageDone = true;
@@ -895,7 +889,7 @@ public struct MsSqlConnection {
                 }
                 if (data[pos] == FEATURE_SESSION_RECOVERY) {
                     var ack = Vector<u8>.create();
-                    allocated(ack.extend(data[pos + 5..pos + 5 + length]))?;
+                    ack.extend(data[pos + 5..pos + 5 + length])?;
                     this.recovery.acknowledge(ack.view(), this.reconnecting)?;
                 }
                 pos += 5 + length;
@@ -913,7 +907,7 @@ public struct MsSqlConnection {
                 return Ok(NEED);
             }
             var body = Vector<u8>.create();
-            allocated(body.extend(data[at + 5..at + 5 + length]))?;
+            body.extend(data[at + 5..at + 5 + length])?;
             this.payStart = at + 5 + length;
             this.recovery.update(body.view())?;
             return Ok(0);
@@ -931,7 +925,7 @@ public struct MsSqlConnection {
                 return Ok(NEED);
             }
             this.tokenBody.clear();
-            allocated(this.tokenBody.extend(data[at + 3..at + 3 + length]))?;
+            this.tokenBody.extend(data[at + 3..at + 3 + length])?;
             this.payStart = at + 3 + length;
             this.handleToken(token)?;
             return Ok(0);
@@ -948,10 +942,10 @@ public struct MsSqlConnection {
                     this.fatal = true;
                 }
                 if (this.errorList.length < MAX_ERRORS) {
-                    allocated(this.errorList.push(message))?;
+                    this.errorList.push(message)?;
                 }
             } else if (this.infoList.length < MAX_INFOS) {
-                allocated(this.infoList.push(message))?;
+                this.infoList.push(message)?;
             }
             return Ok();
         }
@@ -978,7 +972,7 @@ public struct MsSqlConnection {
         }
         if (token == 0xED) {
             this.sspi.clear();
-            return allocated(this.sspi.extend(this.tokenBody.view()));
+            return Ok(this.sspi.extend(this.tokenBody.view())?);
         }
         return Ok(); // ORDER, COLINFO, TABNAME, DATACLASSIFICATION: not needed
     }
@@ -993,24 +987,15 @@ public struct MsSqlConnection {
         if (kind == 1) {
             // The database: new name (B_VARCHAR), old name.
             this.databaseName.clear();
-            match (readBVarchar(body, 1, body.length, mut this.databaseName)?) {
-                Some(_) => {}
-                null => { return Err(MsSqlError.Protocol); }
-            }
+            let _ = readBVarchar(body, 1, body.length, mut this.databaseName)? ?? { return Err(MsSqlError.Protocol); };
         } else if (kind == 2) {
             // The language: new name (B_VARCHAR), old name.
             this.languageName.clear();
-            match (readBVarchar(body, 1, body.length, mut this.languageName)?) {
-                Some(_) => {}
-                null => { return Err(MsSqlError.Protocol); }
-            }
+            let _ = readBVarchar(body, 1, body.length, mut this.languageName)? ?? { return Err(MsSqlError.Protocol); };
         } else if (kind == 4) {
             // The packet size, as text.
             var text = String.create();
-            match (readBVarchar(body, 1, body.length, mut text)?) {
-                Some(_) => {}
-                null => { return Err(MsSqlError.Protocol); }
-            }
+            let _ = readBVarchar(body, 1, body.length, mut text)? ?? { return Err(MsSqlError.Protocol); };
             match (text.view().parseInt<usize>()) {
                 Some(n) => {
                     if (n >= 512 && n <= 32767) {
@@ -1043,7 +1028,7 @@ public struct MsSqlConnection {
                 return Err(MsSqlError.Protocol);
             }
             this.routeHost.clear();
-            allocated(Utf16.decodeInto(body[8..8 + units * 2], mut this.routeHost))?;
+            Utf16.decodeInto(body[8..8 + units * 2], mut this.routeHost)?;
         }
         return Ok();
     }
@@ -1078,7 +1063,7 @@ public struct MsSqlConnection {
     fn writeQuery(borrow mut this, sql: StringView, params: borrow MsSqlParams) -> Result<u8, MsSqlError> {
         this.ready()?;
         if (params.count() == 0) {
-            allocated(putSqlBatch(mut this.output, sql, this.descriptor))?;
+            putSqlBatch(mut this.output, sql, this.descriptor)?;
             return Ok(PKT_SQL_BATCH);
         }
         putExecuteSql(mut this.output, sql, params, this.descriptor, this.session)?;
@@ -1116,7 +1101,7 @@ public struct MsSqlConnection {
                 } else if (keep == KEEP_ALL) {
                     var set = MsSqlRows.create();
                     set.describe(borrow this.meta)?;
-                    allocated(rest.push(set))?;
+                    rest.push(set)?;
                     target = 2;
                 } else {
                     scratch.clear();
@@ -1405,11 +1390,11 @@ public struct MsSqlConnection {
         // `first` holds the first result set and `rest` the others.
         var all = Vector<MsSqlRows>.create();
         if (first.columnCount() > 0 || rest.length > 0) {
-            allocated(all.push(first))?;
+            all.push(first)?;
         }
         loop {
             match (rest.pop()) {
-                Some(r) => { allocated(all.push(r))?; }
+                Some(r) => { all.push(r)?; }
                 null => { break; }
             }
         }
@@ -1465,7 +1450,7 @@ public struct MsSqlConnection {
         params: borrow MsSqlParams,
     ) -> Result<MsSqlRows, MsSqlError> {
         var declarations = Vector<u8>.create();
-        allocated(appendDeclarations(params, mut declarations))?;
+        appendDeclarations(params, mut declarations)?;
         var p = MsSqlParams.create();
         p.name("@tsql");
         p.text(sql)?;
@@ -1547,7 +1532,7 @@ public struct MsSqlConnection {
             } else if (ev == EV_COLUMNS) {
                 var set = MsSqlRows.create();
                 set.describe(borrow this.meta)?;
-                allocated(sets.push(set))?;
+                sets.push(set)?;
                 inSet = true;
             } else if (ev == EV_DONE) {
                 let d = this.lastDone;
@@ -1567,7 +1552,7 @@ public struct MsSqlConnection {
                     current.out = replace(mut this.outputs, MsSqlRows.create());
                     current.status = this.status;
                     this.status = null;
-                    allocated(done.push(replace(mut current, MsSqlResults.create())))?;
+                    done.push(replace(mut current, MsSqlResults.create()))?;
                 }
             } else if (ev == EV_END) {
                 break;
@@ -1608,55 +1593,55 @@ public struct MsSqlConnection {
             return Err(MsSqlError.Config);
         }
         var sql = Vector<u8>.create();
-        allocated(sql.extend("INSERT BULK ".bytes()))?;
-        if (!allocated2(quoteName(table, 3, mut sql))?) {
+        sql.extend("INSERT BULK ".bytes())?;
+        if (!quoteName(table, 3, mut sql)?) {
             return Err(MsSqlError.Config);
         }
-        allocated(appendBulkColumns(rows, mut sql))?;
+        appendBulkColumns(rows, mut sql)?;
         var with = Vector<u8>.create();
         if (options.tableLock) {
-            allocated(with.extend("TABLOCK, ".bytes()))?;
+            with.extend("TABLOCK, ".bytes())?;
         }
         if (options.checkConstraints) {
-            allocated(with.extend("CHECK_CONSTRAINTS, ".bytes()))?;
+            with.extend("CHECK_CONSTRAINTS, ".bytes())?;
         }
         if (options.fireTriggers) {
-            allocated(with.extend("FIRE_TRIGGERS, ".bytes()))?;
+            with.extend("FIRE_TRIGGERS, ".bytes())?;
         }
         if (options.keepNulls) {
-            allocated(with.extend("KEEP_NULLS, ".bytes()))?;
+            with.extend("KEEP_NULLS, ".bytes())?;
         }
         if (options.keepIdentity) {
-            allocated(with.extend("KEEPIDENTITY, ".bytes()))?;
+            with.extend("KEEPIDENTITY, ".bytes())?;
         }
         if (with.length > 0) {
-            allocated(sql.extend(" WITH (".bytes()))?;
-            allocated(sql.extend(with[0..with.length - 2]))?;
-            allocated(sql.push(')'))?;
+            sql.extend(" WITH (".bytes())?;
+            sql.extend(with[0..with.length - 2])?;
+            sql.push(')')?;
         }
         if (rows.rowCount() == 0) {
             return Ok(0);
         }
         // The target's columns, as the server describes them: which take NULL. This also checks the names first.
         var probe = Vector<u8>.create();
-        allocated(probe.extend("SELECT TOP (0) ".bytes()))?;
+        probe.extend("SELECT TOP (0) ".bytes())?;
         var first = true;
         for (c in rows.columnList()) {
             if (!first) {
-                allocated(probe.extend(", ".bytes()))?;
+                probe.extend(", ".bytes())?;
             }
             first = false;
-            allocated(probe.push('['))?;
-            allocated(probe.extend(rows.columnName(c).bytes()))?;
-            allocated(probe.push(']'))?;
+            probe.push('[')?;
+            probe.extend(rows.columnName(c).bytes())?;
+            probe.push(']')?;
         }
-        allocated(probe.extend(" FROM ".bytes()))?;
-        let _ = allocated2(quoteName(table, 3, mut probe))?;
+        probe.extend(" FROM ".bytes())?;
+        let _ = quoteName(table, 3, mut probe)?;
         let noParams = MsSqlParams.create();
         let target = await this.query(StringView.fromUtf8(probe.view()) ?? "", noParams)?;
         var nullable = Vector<bool>.create();
         for (k in 0..target.columnCount()) {
-            allocated(nullable.push(target.columnNullable(k)))?;
+            nullable.push(target.columnNullable(k))?;
         }
         if (nullable.length != rows.columnCount()) {
             return Err(MsSqlError.Protocol);
@@ -1679,7 +1664,7 @@ public struct MsSqlConnection {
         let rows = await this.query(sql, params)?;
         for (r in 0..rows.rowCount()) {
             match (rows.text(r, 0)) {
-                Some(t) => { allocated(out.append(t))?; }
+                Some(t) => { out.append(t)?; }
                 null => {}
             }
         }
@@ -1924,7 +1909,7 @@ public struct MsSqlConnection {
         let bitmapLength = if (nullBitmap) (n + 7) / 8 else 0usize;
         await this.waitBytes(1 + bitmapLength)?;
         this.seqBitmap.clear();
-        allocated(this.seqBitmap.extend(this.payload[this.payStart + 1..this.payStart + 1 + bitmapLength]))?;
+        this.seqBitmap.extend(this.payload[this.payStart + 1..this.payStart + 1 + bitmapLength])?;
         this.payStart += 1 + bitmapLength;
         await this.readColumnsInto(head, 0, k)?;
         if (k == n) {
@@ -2025,12 +2010,12 @@ public struct MsSqlConnection {
             if (n == 0) {
                 // The end: a character cut short is a replacement character.
                 if (this.seqPending.length > 0) {
-                    allocated(out.append("\u{FFFD}"))?;
+                    out.append("\u{FFFD}")?;
                     this.seqPending.clear();
                 }
                 return Ok(false);
             }
-            allocated(this.seqPending.extend(piece[0..n]))?;
+            this.seqPending.extend(piece[0..n])?;
             let pending = this.seqPending.view();
             var cut = pending.length;
             if (column.encoding == ENC_UTF16) {
@@ -2048,11 +2033,11 @@ public struct MsSqlConnection {
                 continue;
             }
             if (column.encoding == ENC_UTF16) {
-                allocated(Utf16.decodeInto(pending[0..cut], out))?;
+                Utf16.decodeInto(pending[0..cut], out)?;
             } else {
                 var decoded = Vector<u8>.create();
-                allocated(CodePages.decode(column.codePage, pending[0..cut], mut decoded))?;
-                allocated(out.append(StringView.fromUtf8(decoded.view()) ?? ""))?;
+                CodePages.decode(column.codePage, pending[0..cut], mut decoded)?;
+                out.append(StringView.fromUtf8(decoded.view()) ?? "")?;
             }
             let rest = this.seqPending.length - cut;
             this.seqPending.copyWithin(cut, 0, rest);
@@ -2228,7 +2213,7 @@ public struct MsSqlConnection {
             }
             attempt += 1;
             if (attempt < tries) {
-                ioResult(await Timer.sleep(config.connectRetryInterval()))?;
+                await Timer.sleep(config.connectRetryInterval())?;
             }
         }
         this.recovery.config = Some(config);
@@ -2241,7 +2226,7 @@ public struct MsSqlConnection {
     public fn serverCertificate(borrow this, out: borrow mut Vector<u8>) -> Result<bool, MsSqlError> {
         out.clear();
         match (borrow this.tls) {
-            Some(engine) => { return tlsResult(engine.peerCertificate(out)); }
+            Some(engine) => { return Ok(engine.peerCertificate(out)?); }
             null => { return Ok(false); }
         }
     }
@@ -2308,10 +2293,7 @@ public struct MsSqlConnection {
         var pending = false;
         match (borrow mut this.tls) {
             Some(engine) => {
-                match (engine.shutdown()) {
-                    Ok() => {}
-                    Err(_) => {}
-                }
+                let _ = engine.shutdown();
                 this.cipher.clear();
                 match (engine.takeAllOutput(mut this.cipher)) {
                     Ok() => { pending = this.cipher.length > 0; }
@@ -2321,15 +2303,9 @@ public struct MsSqlConnection {
             null => {}
         }
         if (pending) {
-            match (await this.tcp.write(this.cipher.view())) {
-                Ok() => {}
-                Err(_) => {}
-            }
+            let _ = await this.tcp.write(this.cipher.view());
         }
-        match (this.tcp.shutdownWrite()) {
-            Ok() => {}
-            Err(_) => {}
-        }
+        let _ = this.tcp.shutdownWrite();
         return Ok();
     }
 }
@@ -2352,7 +2328,7 @@ fn readReturnValue(
         return Ok(null);
     }
     var name = Vector<u8>.create();
-    allocated(Utf16.decodeBytes(data[at + 3..nameEnd], mut name))?;
+    Utf16.decodeBytes(data[at + 3..nameEnd], mut name)?;
     let bare = if (name.length > 0 && name[0] == '@') 1usize else 0usize;
     var column = blankColumn();
     column.flags = data.readLE<u16>(nameEnd + 5);
@@ -2369,34 +2345,6 @@ fn readReturnValue(
     }
 }
 
-fn tlsEngine(config: borrow TlsConfig, host: StringView) -> Result<TlsEngine, MsSqlError> {
-    match (TlsEngine.client(config, host)) {
-        Ok(e) => { return Ok(e); }
-        Err(e) => { return Err(MsSqlError.Tls(e)); }
-    }
-}
-
-fn buildPreLoginOrFail(
-    encryption: u8,
-    instance: StringView,
-    federated: bool,
-    out: borrow mut Vector<u8>,
-) -> Result<void, MsSqlError> => allocated(buildPreLogin(encryption, instance, federated, out));
-
-fn tlsResult<T>(outcome: Result<T, TlsError>) -> Result<T, MsSqlError> {
-    match (outcome) {
-        Ok(v) => { return Ok(v); }
-        Err(e) => { return Err(MsSqlError.Tls(e)); }
-    }
-}
-
-fn ioResult<T>(outcome: Result<T, AsyncError>) -> Result<T, MsSqlError> {
-    match (outcome) {
-        Ok(v) => { return Ok(v); }
-        Err(e) => { return Err(MsSqlError.Io(e)); }
-    }
-}
-
 /// `addresses` in the order `preference` asks for: one family first, each in the resolver's order.
 fn preferred(
     addresses: Slice<SocketAddress>,
@@ -2406,7 +2354,7 @@ fn preferred(
     let v4First = match (preference) {
         MsAddressPreference.PlatformDefault => {
             for (a in addresses) {
-                allocated(ordered.push(a))?;
+                ordered.push(a)?;
             }
             return Ok(ordered);
         }
@@ -2417,7 +2365,7 @@ fn preferred(
         let wantV4 = if (pass == 0) v4First else !v4First;
         for (a in addresses) {
             if ((a is SocketAddress.V4(_, _)) == wantV4) {
-                allocated(ordered.push(a))?;
+                ordered.push(a)?;
             }
         }
     }
@@ -2451,10 +2399,7 @@ enum MsRace {
 /// The first of `addresses` to accept a connection, all tried at once (MultiSubnetFailover). The first to connect
 /// sends its stream and ends the scope with `Won`, which cancels the others; a failure sends its error.
 async fn connectAny(addresses: Slice<SocketAddress>) -> Result<AsyncTcpStream, MsSqlError> {
-    let results = match (Channel<Result<AsyncTcpStream, AsyncError>>.create(addresses.length)) {
-        Ok(c) => c,
-        Err(_) => { return Err(MsSqlError.OutOfMemory); }
-    };
+    let results = Channel<Result<AsyncTcpStream, AsyncError>>.create(addresses.length)?;
     let outcome = await Async.scope(MsRace.OutOfMemory, (s) => {
         for (address in addresses) {
             let sink = borrow results;
@@ -2473,7 +2418,7 @@ async fn connectAny(addresses: Slice<SocketAddress>) -> Result<AsyncTcpStream, M
         }
     });
     if (outcome is Err(MsRace.OutOfMemory)) {
-        return Err(MsSqlError.OutOfMemory);
+        return Err(MsSqlError.OutOfMemory(AllocError.OutOfMemory));
     }
     var failure = MsSqlError.Closed;
     loop {
@@ -2508,7 +2453,7 @@ fn checkPin(engine: borrow TlsEngine, pin: Slice<u8>) -> Result<void, MsSqlError
         return Ok();
     }
     var presented = Vector<u8>.create();
-    if (!tlsResult(engine.peerCertificate(mut presented))? || presented.view() != pin) {
+    if (!engine.peerCertificate(mut presented)? || presented.view() != pin) {
         return Err(MsSqlError.Tls(TlsError.Certificate));
     }
     return Ok();

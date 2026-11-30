@@ -157,14 +157,14 @@ public struct MsSqlParams {
         if (this.cellsOnly) {
             // no name
         } else if (this.hasPendingName) {
-            allocated(this.names.extend(this.pendingName.view()))?;
+            this.names.extend(this.pendingName.view())?;
         } else {
-            allocated(this.names.extend("@p".bytes()))?;
-            allocated(pad(mut this.names, truncate<i64>(this.entries.length + 1), 1))?;
+            this.names.extend("@p".bytes())?;
+            pad(mut this.names, truncate<i64>(this.entries.length + 1), 1)?;
         }
         let at = this.values.length;
-        allocated(this.values.extend(value))?;
-        allocated(this.entries.push(MsParam {
+        this.values.extend(value)?;
+        this.entries.push(MsParam {
             nameAt: nameAt,
             nameLength: this.names.length - nameAt,
             kind: kind,
@@ -173,7 +173,7 @@ public struct MsSqlParams {
             at: at,
             length: value.length,
             scale: scale,
-        }))?;
+        })?;
         this.hasPendingName = false;
         this.pendingOutput = false;
         return Ok();
@@ -418,14 +418,14 @@ public struct MsSqlParams {
             return this.refuse();
         }
         var quoted = Vector<u8>.create();
-        if (!allocated2(quoteName(typeName, 2, mut quoted))?) {
+        if (!quoteName(typeName, 2, mut quoted)?) {
             return this.refuse();
         }
         // The value is the table's index, then its quoted type name.
         var value = Vector<u8>.create();
-        allocated(value.pushLE(this.tables.length as u64))?;
-        allocated(value.extend(quoted.view()))?;
-        allocated(this.tables.push(rows))?;
+        value.pushLE(this.tables.length as u64)?;
+        value.extend(quoted.view())?;
+        this.tables.push(rows)?;
         return this.add(P_TABLE, value.view(), 0, false);
     }
 

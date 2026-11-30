@@ -159,8 +159,8 @@ public struct MsSqlRows {
     fn describe(borrow mut this, meta: borrow MsMeta) -> Result<void, MsSqlError> {
         this.columns.clear();
         this.names.clear();
-        allocated(this.columns.extend(meta.columns.view()))?;
-        return allocated(this.names.extend(meta.names.view()));
+        this.columns.extend(meta.columns.view())?;
+        return Ok(this.names.extend(meta.names.view())?);
     }
 
     fn setAffected(borrow mut this, count: u64) {
@@ -413,7 +413,7 @@ public struct MsSqlRows {
             return Ok(false);
         }
         // appendValue writes UTF-8.
-        allocated(appendBytes(out, bytes.view()))?;
+        appendBytes(out, bytes.view())?;
         return Ok(true);
     }
 
@@ -426,29 +426,27 @@ public struct MsSqlRows {
             return Ok(false);
         }
         if (t == T_TEXT) {
-            allocated(out.extend(b))?;
+            out.extend(b)?;
         } else if (t == T_INT || t == T_BIT) {
-            allocated(pad(out, this.int64(row, c)!, 1))?;
+            pad(out, this.int64(row, c)!, 1)?;
         } else if (t == T_FLOAT) {
             var s = String.create();
-            allocated(s.appendNumber(this.float64(row, c)!))?;
-            allocated(out.extend(s.view().bytes()))?;
+            s.appendNumber(this.float64(row, c)!)?;
+            out.extend(s.view().bytes())?;
         } else if (t == T_DECIMAL || t == T_MONEY) {
-            allocated(this.decimal(row, c)!.write(out))?;
+            this.decimal(row, c)!.write(out)?;
         } else if (t == T_GUID) {
-            allocated(this.guid(row, c)!.write(out))?;
+            this.guid(row, c)!.write(out)?;
         } else if (t == T_BINARY) {
             let hex = "0123456789ABCDEF".bytes();
-            allocated(out.extend("0x".bytes()))?;
+            out.extend("0x".bytes())?;
             for (x in b) {
-                allocated(out.push(hex[(x >> 4) as usize]))?;
-                allocated(out.push(hex[(x & 0x0F) as usize]))?;
+                out.push(hex[(x >> 4) as usize])?;
+                out.push(hex[(x & 0x0F) as usize])?;
             }
         } else {
-            match (this.dateTime(row, c)) {
-                Some(d) => { allocated(d.write(out))?; }
-                null => { return Err(MsSqlError.Protocol); }
-            }
+            let d = this.dateTime(row, c) ?? { return Err(MsSqlError.Protocol); };
+            d.write(out)?;
         }
         return Ok(true);
     }
@@ -458,81 +456,81 @@ public struct MsSqlRows {
     /// without a name is `""`.
     public fn writeJson(borrow this, out: borrow mut String) -> Result<void, MsSqlError> {
         var json = Vector<u8>.create();
-        allocated(json.push('['))?;
+        json.push('[')?;
         var value = Vector<u8>.create();
         for (r in 0..this.rows) {
             if (r > 0) {
-                allocated(json.push(','))?;
+                json.push(',')?;
             }
-            allocated(json.push('{'))?;
+            json.push('{')?;
             for (c in 0..this.columns.length) {
                 if (c > 0) {
-                    allocated(json.push(','))?;
+                    json.push(',')?;
                 }
                 let column = this.columns[c];
-                allocated(jsonString(this.names[column.nameAt..column.nameAt + column.nameLength], mut json))?;
-                allocated(json.push(':'))?;
+                jsonString(this.names[column.nameAt..column.nameAt + column.nameLength], mut json)?;
+                json.push(':')?;
                 let cell = this.cell(r, c);
                 let t = cell.typ;
                 if (t == T_NULL) {
-                    allocated(json.extend("null".bytes()))?;
+                    json.extend("null".bytes())?;
                 } else if (t == T_BIT) {
-                    allocated(json.extend(if (this.data[cell.at] != 0) "true".bytes() else "false".bytes()))?;
+                    json.extend(if (this.data[cell.at] != 0) "true".bytes() else "false".bytes())?;
                 } else if (t == T_INT || t == T_DECIMAL || t == T_MONEY) {
                     this.appendValue(r, c, mut json)?;
                 } else if (t == T_FLOAT) {
                     let f = this.float64(r, c)!;
                     if (f != f || f == f * 2.0 && f != 0.0) {
-                        allocated(json.extend("null".bytes()))?; // NaN and the infinities have no JSON form
+                        json.extend("null".bytes())?; // NaN and the infinities have no JSON form
                     } else {
                         this.appendValue(r, c, mut json)?;
                     }
                 } else if (t == T_BINARY) {
-                    allocated(json.push('"'))?;
-                    allocated(base64(this.bytesOf(cell), mut json))?;
-                    allocated(json.push('"'))?;
+                    json.push('"')?;
+                    base64(this.bytesOf(cell), mut json)?;
+                    json.push('"')?;
                 } else {
                     value.clear();
                     this.appendValue(r, c, mut value)?;
-                    allocated(jsonString(value.view(), mut json))?;
+                    jsonString(value.view(), mut json)?;
                 }
             }
-            allocated(json.push('}'))?;
+            json.push('}')?;
         }
-        allocated(json.push(']'))?;
-        return allocated(appendBytes(out, json.view()));
+        json.push(']')?;
+        return Ok(appendBytes(out, json.view())?);
     }
 
     /// Appends the rows as a Markdown table: a header row of column names, then one row per row (NULL as `NULL`,
     /// `|` escaped).
     public fn writeMarkdown(borrow this, out: borrow mut String) -> Result<void, MsSqlError> {
         var md = Vector<u8>.create();
-        allocated(md.push('|'))?;
+        md.push('|')?;
         for (c in 0..this.columns.length) {
-            allocated(md.push(' '))?;
-            allocated(markdownCell(this.columnName(c).bytes(), mut md))?;
-            allocated(md.extend(" |".bytes()))?;
+            md.push(' ')?;
+            markdownCell(this.columnName(c).bytes(), mut md)?;
+            md.extend(" |".bytes())?;
         }
-        allocated(md.extend("\n|".bytes()))?;
+        md.extend("\n|".bytes())?;
         for (c in 0..this.columns.length) {
-            allocated(md.extend(" --- |".bytes()))?;
+            md.extend(" --- |".bytes())?;
         }
-        allocated(md.push('\n'))?;
+        md.push('\n')?;
         var value = Vector<u8>.create();
         for (r in 0..this.rows) {
-            allocated(md.push('|'))?;
+            md.push('|')?;
             for (c in 0..this.columns.length) {
                 value.clear();
                 if (!this.appendValue(r, c, mut value)?) {
-                    allocated(value.extend("NULL".bytes()))?;
+                    value.extend("NULL".bytes())?;
                 }
-                allocated(md.push(' '))?;
-                allocated(markdownCell(value.view(), mut md))?;
-                allocated(md.extend(" |".bytes()))?;
+                md.push(' ')?;
+                markdownCell(value.view(), mut md)?;
+                md.extend(" |".bytes())?;
             }
-            allocated(md.push('\n'))?;
+            md.push('\n')?;
         }
-        return allocated(appendBytes(out, md.view()));
+        return Ok(appendBytes(out, md.view())?);
     }
 
     // ---- Decoding ----
@@ -559,24 +557,21 @@ public struct MsSqlRows {
                 return incomplete(need, pos - start);
             }
         }
-        allocated(this.cells.reserve(n))?;
+        this.cells.reserve(n)?;
         for (i in 0..n) {
             if (nullBitmap && (data[bitmapAt + i / 8] & (1u8 << truncate<u8>(i % 8))) != 0) {
-                allocated(this.cells.push(MsCell { at: 0, length: 0, typ: T_NULL, scale: 0 }))?;
+                this.cells.push(MsCell { at: 0, length: 0, typ: T_NULL, scale: 0 })?;
                 continue;
             }
             var valueNeed: usize = 0;
-            match (this.readValue(data, pos, meta.columns[i], mut valueNeed)?) {
-                Some(p) => { pos = p; }
-                null => {
-                    this.data.truncate(keptData);
-                    this.cells.truncate(keptCells);
-                    if (valueNeed > 0) {
-                        return incomplete(need, pos - start + valueNeed);
-                    }
-                    return incomplete(need, 0);
+            pos = this.readValue(data, pos, meta.columns[i], mut valueNeed)? ?? {
+                this.data.truncate(keptData);
+                this.cells.truncate(keptCells);
+                if (valueNeed > 0) {
+                    return incomplete(need, pos - start + valueNeed);
                 }
-            }
+                return incomplete(need, 0);
+            };
         }
         this.rows += 1;
         return Ok(Some(pos));
@@ -600,25 +595,22 @@ public struct MsSqlRows {
         var pos = at;
         for (i in from..to) {
             if (bitmap.length > 0 && (bitmap[i / 8] & (1u8 << truncate<u8>(i % 8))) != 0) {
-                allocated(this.cells.push(MsCell { at: 0, length: 0, typ: T_NULL, scale: 0 }))?;
+                this.cells.push(MsCell { at: 0, length: 0, typ: T_NULL, scale: 0 })?;
                 continue;
             }
             var valueNeed: usize = 0;
-            match (this.readValue(data, pos, meta.columns[i], mut valueNeed)?) {
-                Some(p) => { pos = p; }
-                null => {
-                    this.data.truncate(keptData);
-                    this.cells.truncate(keptCells);
-                    return incomplete(need, pos - at + valueNeed);
-                }
-            }
+            pos = this.readValue(data, pos, meta.columns[i], mut valueNeed)? ?? {
+                this.data.truncate(keptData);
+                this.cells.truncate(keptCells);
+                return incomplete(need, pos - at + valueNeed);
+            };
         }
         return Ok(Some(pos));
     }
 
     /// A NULL cell at the end of the row being read.
     fn pushNull(borrow mut this) -> Result<void, MsSqlError> =>
-        allocated(this.cells.push(MsCell { at: 0, length: 0, typ: T_NULL, scale: 0 }));
+        Ok(this.cells.push(MsCell { at: 0, length: 0, typ: T_NULL, scale: 0 })?);
 
     /// Counts the cells read since the last row as a row.
     fn endRow(borrow mut this) {
@@ -705,7 +697,7 @@ public struct MsSqlRows {
     }
 
     fn nullCell(borrow mut this, pos: usize) -> Result<usize?, MsSqlError> {
-        allocated(this.cells.push(MsCell { at: 0, length: 0, typ: T_NULL, scale: 0 }))?;
+        this.cells.push(MsCell { at: 0, length: 0, typ: T_NULL, scale: 0 })?;
         return Ok(Some(pos));
     }
 
@@ -720,13 +712,13 @@ public struct MsSqlRows {
     ) -> Result<void, MsSqlError> {
         let at = this.data.length;
         if (encoding == ENC_UTF16) {
-            allocated(Utf16.decodeBytes(value, mut this.data))?;
+            Utf16.decodeBytes(value, mut this.data)?;
         } else if (encoding == ENC_CODE_PAGE) {
-            allocated(CodePages.decode(codePage, value, mut this.data))?;
+            CodePages.decode(codePage, value, mut this.data)?;
         } else {
-            allocated(this.data.extend(value))?;
+            this.data.extend(value)?;
         }
-        return allocated(this.cells.push(MsCell { at: at, length: this.data.length - at, typ: typ, scale: scale }));
+        return Ok(this.cells.push(MsCell { at: at, length: this.data.length - at, typ: typ, scale: scale })?);
     }
 
     /// A PLP value: the chunks joined (text through the scratch buffer, to be converted whole).
@@ -770,27 +762,27 @@ public struct MsSqlRows {
                 return incomplete(need, pos + chunk - at);
             }
             if (text) {
-                allocated(this.scratch.extend(data[pos..pos + chunk]))?;
+                this.scratch.extend(data[pos..pos + chunk])?;
             } else {
-                allocated(this.data.extend(data[pos..pos + chunk]))?;
+                this.data.extend(data[pos..pos + chunk])?;
             }
             pos += chunk;
         }
         if (text) {
             let joined = this.scratch.view();
             if (column.encoding == ENC_UTF16) {
-                allocated(Utf16.decodeBytes(joined, mut this.data))?;
+                Utf16.decodeBytes(joined, mut this.data)?;
             } else {
-                allocated(CodePages.decode(column.codePage, joined, mut this.data))?;
+                CodePages.decode(column.codePage, joined, mut this.data)?;
             }
             this.scratch.clear();
         }
-        allocated(this.cells.push(MsCell {
+        this.cells.push(MsCell {
             at: dataAt,
             length: this.data.length - dataAt,
             typ: column.cellType,
             scale: column.scale,
-        }))?;
+        })?;
         return Ok(Some(pos));
     }
 
@@ -853,8 +845,8 @@ public struct MsSqlRows {
         let keptCells = this.cells.length;
         match (this.readValue(data, at, described, need)?) {
             Some(end) => {
-                allocated(this.names.extend(name))?;
-                allocated(this.columns.push(described))?;
+                this.names.extend(name)?;
+                this.columns.push(described)?;
                 this.rows = 1;
                 return Ok(Some(end));
             }
@@ -1178,7 +1170,7 @@ fn readColumnMetadata(data: Slice<u8>, at: usize, meta: borrow mut MsMeta) -> Re
     if (count == 0xFFFF) {
         return Ok(Some(pos)); // no metadata
     }
-    allocated(meta.columns.reserve(count))?;
+    meta.columns.reserve(count)?;
     for (i in 0..count) {
         if (pos + 6 > data.length) {
             return Ok(null);
@@ -1200,10 +1192,10 @@ fn readColumnMetadata(data: Slice<u8>, at: usize, meta: borrow mut MsMeta) -> Re
             return Ok(null);
         }
         column.nameAt = meta.names.length;
-        allocated(Utf16.decodeBytes(data[pos + 1..nameEnd], mut meta.names))?;
+        Utf16.decodeBytes(data[pos + 1..nameEnd], mut meta.names)?;
         column.nameLength = meta.names.length - column.nameAt;
         pos = nameEnd;
-        allocated(meta.columns.push(column))?;
+        meta.columns.push(column)?;
     }
     return Ok(Some(pos));
 }
