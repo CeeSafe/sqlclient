@@ -83,7 +83,7 @@ impl MsSqlErrors {
                 var buffer = [0u8; 256];
                 let n = TlsErrors.describe(t, mut buffer[..]);
                 out.append(": ")?;
-                out.append(StringView.fromUtf8(buffer[0..n]) ?? "")?;
+                out.append(buffer[0..n])?; // appended only if UTF-8
                 if (t is TlsError.Verify(_)) {
                     out.append(
                         " (the server's certificate was not accepted; TrustServerCertificate=true skips the check, for development servers only)",

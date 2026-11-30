@@ -9,6 +9,7 @@ Scripts, records and reproductions that go with the package but are not part of 
 | `benchmark-results/` | Runs of `benchmarks/run.py` against SQL Server 2025, about 98 ms away, on 2026-11-15: the first one-round run of every scenario, then `batch` (100 INSERTs as one batch) and `stream` with `bigvalue` (a 16 MB value streamed). `benchmarks/README.md` has the three-round results. |
 | `repros/finding-NN/` | The smallest programs that showed each CeeSafe gap or bug in `../CEESAFE_FINDINGS.md`, by its number, all fixed in ceesafec 0.47.0 (1 to 8) and 0.47.1 (9, 10). See below for what each gives with 0.47.1. |
 | `probe/` | A small program over the package, used to try a connection by hand. |
+| `textbench/` | The text converters before (`old_*.cee`, from commit cd45c2a) and after (`new_*.cee`, copies of `src/text.cee`'s) the rewrite that sizes the output once and writes by index. It checks that both agree on 4,000 random inputs, then times each: `cd tools/textbench && ceesafec build && out/textbench`. Results below. |
 
 With ceesafec 0.47.1 (`tools/ceesafec-0.47.1/ceesafec check <file>`, or `run --interp`):
 
@@ -32,3 +33,23 @@ MSSQL_AZURE_CONNECTION='Server=tcp:myserver.database.windows.net,1433;Database=s
     tools/live-tests.sh
 tools/ceesafec-0.47.1/ceesafec check tools/repros/finding-09/f9.cee
 ```
+
+## textbench results
+
+ceesafec 0.95.31, Apple Silicon, three runs on 2026-11-30 (200 rounds of about 1 MB each). Old/new is the old time
+over the new one: above 100% the new code is faster. The runs were noisy; the ranges are what three runs gave.
+
+| Converter, input | Old/new |
+|---|---|
+| `Utf16.decodeInto`, ASCII (streamed nvarchar(max) text, server messages) | 274% to 684% |
+| `Utf16.decodeInto`, Latin with an accented letter in ten | 154% to 253% |
+| `Utf16.decodeInto`, CJK | 130% to 177% |
+| `Utf16.decodeInto`, a random mix of 1-, 2-, 3- and 4-byte characters and lone surrogates | 85% to 98% (slower) |
+| `Utf16.decodeBytes` (row cells, column names), ASCII | 88% to 144% |
+| `Utf16.decodeBytes`, the random mix | 103% to 160% |
+| `Utf16.encode` (SQL text, parameters), the random mix | 118% to 131% |
+| `CodePages.decode`, code page 1252 | 123% to 130% |
+
+`decodeInto` now decodes into a vector and appends it with one `appendUtf8`, which checks and copies it. On the random
+mix, where nearly every character mispredicts a branch, that extra pass costs more than the per-character
+`appendChar` it replaces; on text of one script it is much faster.

@@ -328,8 +328,9 @@ public struct MsBulkOptions {
 /// `out` with every part bracketed: `[dbo].[Orders]`. False when it is not such a name: an empty part, a part longer
 /// than 128 bytes, a bracket inside a part, or a character other than letters, digits, `_`, `#`, `@` and `$`
 /// outside brackets.
-fn quoteName(name: StringView, parts: usize, out: borrow mut Vector<u8>) -> Result<bool, AllocError> {
-    let b = name.trim().bytes();
+fn quoteName(name: StringView, parts: usize, out: borrow mut String) -> Result<bool, AllocError> {
+    let text = name.trim();
+    let b = text.bytes();
     var at: usize = 0;
     var count: usize = 0;
     while (true) {
@@ -366,12 +367,8 @@ fn quoteName(name: StringView, parts: usize, out: borrow mut Vector<u8>) -> Resu
         if (hi == lo || hi - lo > 128) {
             return Ok(false);
         }
-        if (count > 0) {
-            out.push('.')?;
-        }
-        out.push('[')?;
-        out.extend(b[lo..hi])?;
-        out.push(']')?;
+        // The part ends at an ASCII byte or the end, so `text[lo..hi]` is whole characters.
+        out.add().text(if (count > 0) ".[" else "[").text(text[lo..hi]).char(']').done()?;
         count += 1;
         if (at == b.length) {
             return Ok(true);

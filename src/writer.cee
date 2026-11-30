@@ -330,59 +330,49 @@ fn appendDeclarations(params: borrow MsSqlParams, out: borrow mut Vector<u8>) ->
         }
         first = false;
         out.extend(params.nameOf(p))?;
-        out.push(' ')?;
         let v = params.valueOf(p);
         let k = p.kind;
-        if (k == P_BIGINT) {
-            out.extend("bigint".bytes())?;
-        } else if (k == P_INT) {
-            out.extend("int".bytes())?;
-        } else if (k == P_SMALLINT) {
-            out.extend("smallint".bytes())?;
-        } else if (k == P_TINYINT) {
-            out.extend("tinyint".bytes())?;
-        } else if (k == P_BIT) {
-            out.extend("bit".bytes())?;
-        } else if (k == P_FLOAT) {
-            out.extend("float".bytes())?;
-        } else if (k == P_REAL) {
-            out.extend("real".bytes())?;
-        } else if (k == P_MONEY) {
-            out.extend("money".bytes())?;
-        } else if (k == P_DECIMAL) {
-            out.extend("decimal(38,".bytes())?;
-            pad(out, p.scale as i64, 1)?;
-            out.push(')')?;
-        } else if (k == P_NVARCHAR) {
-            let long = Utf16.encodedLength(StringView.fromUtf8(v) ?? "") > SHORT_VALUE;
-            out.extend(if (long) "nvarchar(max)".bytes() else "nvarchar(4000)".bytes())?;
-        } else if (k == P_VARCHAR) {
-            out.extend(if (v.length > SHORT_VALUE) "varchar(max)".bytes() else "varchar(8000)".bytes())?;
-        } else if (k == P_VARBINARY) {
-            out.extend(if (v.length > SHORT_VALUE) "varbinary(max)".bytes() else "varbinary(8000)".bytes())?;
-        } else if (k == P_GUID) {
-            out.extend("uniqueidentifier".bytes())?;
-        } else if (k == P_DATE) {
-            out.extend("date".bytes())?;
-        } else if (k == P_TIME || k == P_DATETIME2 || k == P_DATETIMEOFFSET) {
-            out.extend(
-                if (k == P_TIME) "time(".bytes()
-                    else (if (k == P_DATETIME2) "datetime2(".bytes() else "datetimeoffset(".bytes()),
-            )?;
-            pad(out, p.scale as i64, 1)?;
-            out.push(')')?;
-        } else if (k == P_DATETIME) {
-            out.extend("datetime".bytes())?;
-        } else if (k == P_SMALLDATETIME) {
-            out.extend("smalldatetime".bytes())?;
-        } else if (k == P_XML) {
-            out.extend("xml".bytes())?;
-        } else if (k == P_TABLE) {
+        if (k == P_TABLE) {
+            out.push(' ')?;
             out.extend(v[8..])?; // the quoted type name
-            out.extend(" READONLY".bytes())?;
+            out.add().text(" READONLY").done()?;
+        } else if (k == P_DECIMAL) {
+            out.add().text(" decimal(38,").number(p.scale as u64).char(')').done()?;
+        } else if (k == P_TIME || k == P_DATETIME2 || k == P_DATETIMEOFFSET) {
+            out.add()
+                .text(if (k == P_TIME) " time(" else (if (k == P_DATETIME2) " datetime2(" else " datetimeoffset("))
+                .number(p.scale as u64)
+                .char(')')
+                .done()?;
+        } else {
+            out.add()
+                .char(' ')
+                .text(
+                    if (k == P_BIGINT) "bigint"
+                        else if (k == P_INT) "int"
+                        else if (k == P_SMALLINT) "smallint"
+                        else if (k == P_TINYINT) "tinyint"
+                        else if (k == P_BIT) "bit"
+                        else if (k == P_FLOAT) "float"
+                        else if (k == P_REAL) "real"
+                        else if (k == P_MONEY) "money"
+                        else if (k == P_NVARCHAR) (if (Utf16.encodedLength(
+                            StringView.fromUtf8(v) ?? "",
+                        ) > SHORT_VALUE) "nvarchar(max)"
+                            else "nvarchar(4000)")
+                        else if (k == P_VARCHAR) (if (v.length > SHORT_VALUE) "varchar(max)" else "varchar(8000)")
+                        else if (k == P_VARBINARY) (if (v.length > SHORT_VALUE) "varbinary(max)" else "varbinary(8000)")
+                        else if (k == P_GUID) "uniqueidentifier"
+                        else if (k == P_DATE) "date"
+                        else if (k == P_DATETIME) "datetime"
+                        else if (k == P_SMALLDATETIME) "smalldatetime"
+                        else if (k == P_XML) "xml"
+                        else "",
+                )
+                .done()?;
         }
         if (p.output) {
-            out.extend(" output".bytes())?;
+            out.add().text(" output").done()?;
         }
     }
     return Ok();
@@ -419,7 +409,9 @@ fn putExecuteSqlCall(
     }
     var declarations = Vector<u8>.create();
     appendDeclarations(params, mut declarations)?;
-    putUnnamedText(out, StringView.fromUtf8(declarations.view()) ?? "", session)?;
+    // Built from checked names and ASCII, so always UTF-8.
+    let text = StringView.fromUtf8(declarations.view()) ?? { return Err(MsSqlError.Config); };
+    putUnnamedText(out, text, session)?;
     var scratch = Vector<u8>.create();
     for (p in params.entryList()) {
         putParam(out, params, p, session, mut scratch)?;
@@ -713,66 +705,46 @@ fn putTableValue(
 }
 
 /// `column type` for each of `table`'s columns, in parentheses, as INSERT BULK declares them.
-fn appendBulkColumns(table: borrow MsSqlTable, out: borrow mut Vector<u8>) -> Result<void, AllocError> {
-    out.extend(" (".bytes())?;
+fn appendBulkColumns(table: borrow MsSqlTable, out: borrow mut String) -> Result<void, AllocError> {
+    var b = out.add();
+    b.text(" (");
     var first = true;
     for (c in table.columnList()) {
-        if (!first) {
-            out.extend(", ".bytes())?;
-        }
+        b.text(if (first) "[" else ", [").text(table.columnName(c)).text("] ");
         first = false;
-        out.push('[')?;
-        out.extend(table.columnName(c).bytes())?;
-        out.extend("] ".bytes())?;
         let k = c.kind;
-        if (k == P_BIGINT) {
-            out.extend("bigint".bytes())?;
-        } else if (k == P_INT) {
-            out.extend("int".bytes())?;
-        } else if (k == P_SMALLINT) {
-            out.extend("smallint".bytes())?;
-        } else if (k == P_TINYINT) {
-            out.extend("tinyint".bytes())?;
-        } else if (k == P_BIT) {
-            out.extend("bit".bytes())?;
-        } else if (k == P_FLOAT) {
-            out.extend("float".bytes())?;
-        } else if (k == P_REAL) {
-            out.extend("real".bytes())?;
-        } else if (k == P_MONEY) {
-            out.extend("money".bytes())?;
-        } else if (k == P_GUID) {
-            out.extend("uniqueidentifier".bytes())?;
-        } else if (k == P_DECIMAL) {
-            out.extend("decimal(".bytes())?;
-            pad(out, c.precision as i64, 1)?;
-            out.push(',')?;
-            pad(out, c.scale as i64, 1)?;
-            out.push(')')?;
+        if (k == P_DECIMAL) {
+            b.text("decimal(").number(c.precision as u64).char(',').number(c.scale as u64).char(')');
         } else if (k == P_NVARCHAR || k == P_VARCHAR || k == P_VARBINARY) {
-            out.extend(
-                if (k == P_NVARCHAR) "nvarchar(".bytes()
-                    else (if (k == P_VARCHAR) "varchar(".bytes() else "varbinary(".bytes()),
-            )?;
+            b.text(if (k == P_NVARCHAR) "nvarchar(" else (if (k == P_VARCHAR) "varchar(" else "varbinary("));
             if (c.length == 0) {
-                out.extend("max".bytes())?;
+                b.text("max");
             } else {
-                pad(out, c.length as i64, 1)?;
+                b.number(c.length as u64);
             }
-            out.push(')')?;
-        } else if (k == P_DATE) {
-            out.extend("date".bytes())?;
-        } else if (k == P_TIME) {
-            out.extend("time(7)".bytes())?;
-        } else if (k == P_DATETIME2) {
-            out.extend("datetime2(7)".bytes())?;
-        } else if (k == P_DATETIMEOFFSET) {
-            out.extend("datetimeoffset(7)".bytes())?;
-        } else if (k == P_DATETIME) {
-            out.extend("datetime".bytes())?;
+            b.char(')');
+        } else {
+            b.text(
+                if (k == P_BIGINT) "bigint"
+                    else if (k == P_INT) "int"
+                    else if (k == P_SMALLINT) "smallint"
+                    else if (k == P_TINYINT) "tinyint"
+                    else if (k == P_BIT) "bit"
+                    else if (k == P_FLOAT) "float"
+                    else if (k == P_REAL) "real"
+                    else if (k == P_MONEY) "money"
+                    else if (k == P_GUID) "uniqueidentifier"
+                    else if (k == P_DATE) "date"
+                    else if (k == P_TIME) "time(7)"
+                    else if (k == P_DATETIME2) "datetime2(7)"
+                    else if (k == P_DATETIMEOFFSET) "datetimeoffset(7)"
+                    else if (k == P_DATETIME) "datetime"
+                    else "",
+            );
         }
     }
-    return out.push(')');
+    b.char(')');
+    return b.done();
 }
 
 /// A bulk load's message: COLMETADATA naming the columns, a ROW per row, then DONE.

@@ -1455,7 +1455,7 @@ public struct MsSqlConnection {
         p.name("@tsql");
         p.text(sql)?;
         p.name("@params");
-        p.text(StringView.fromUtf8(declarations.view()) ?? "")?;
+        p.text(StringView.fromUtf8(declarations.view()) ?? { return Err(MsSqlError.Config); })?;
         p.name("@browse_information_mode");
         p.uint8(1)?;
         let results = await this.callProcedure("sys.sp_describe_first_result_set", p)?;
@@ -1592,53 +1592,45 @@ public struct MsSqlConnection {
         if (!rows.complete()) {
             return Err(MsSqlError.Config);
         }
-        var sql = Vector<u8>.create();
-        sql.extend("INSERT BULK ".bytes())?;
+        var sql = String.create();
+        sql.add().text("INSERT BULK ").done()?;
         if (!quoteName(table, 3, mut sql)?) {
             return Err(MsSqlError.Config);
         }
         appendBulkColumns(rows, mut sql)?;
-        var with = Vector<u8>.create();
-        if (options.tableLock) {
-            with.extend("TABLOCK, ".bytes())?;
+        let hinted = [
+            options.tableLock,
+            options.checkConstraints,
+            options.fireTriggers,
+            options.keepNulls,
+            options.keepIdentity,
+        ];
+        let hints = ["TABLOCK", "CHECK_CONSTRAINTS", "FIRE_TRIGGERS", "KEEP_NULLS", "KEEPIDENTITY"];
+        var count: usize = 0;
+        for (k in 0..hints.length) {
+            if (hinted[k]) {
+                sql.add().text(if (count == 0) " WITH (" else ", ").text(hints[k]).done()?;
+                count += 1;
+            }
         }
-        if (options.checkConstraints) {
-            with.extend("CHECK_CONSTRAINTS, ".bytes())?;
-        }
-        if (options.fireTriggers) {
-            with.extend("FIRE_TRIGGERS, ".bytes())?;
-        }
-        if (options.keepNulls) {
-            with.extend("KEEP_NULLS, ".bytes())?;
-        }
-        if (options.keepIdentity) {
-            with.extend("KEEPIDENTITY, ".bytes())?;
-        }
-        if (with.length > 0) {
-            sql.extend(" WITH (".bytes())?;
-            sql.extend(with[0..with.length - 2])?;
-            sql.push(')')?;
+        if (count > 0) {
+            sql.add().char(')').done()?;
         }
         if (rows.rowCount() == 0) {
             return Ok(0);
         }
         // The target's columns, as the server describes them: which take NULL. This also checks the names first.
-        var probe = Vector<u8>.create();
-        probe.extend("SELECT TOP (0) ".bytes())?;
+        var probe = String.create();
+        probe.add().text("SELECT TOP (0) ").done()?;
         var first = true;
         for (c in rows.columnList()) {
-            if (!first) {
-                probe.extend(", ".bytes())?;
-            }
+            probe.add().text(if (first) "[" else ", [").text(rows.columnName(c)).char(']').done()?;
             first = false;
-            probe.push('[')?;
-            probe.extend(rows.columnName(c).bytes())?;
-            probe.push(']')?;
         }
-        probe.extend(" FROM ".bytes())?;
+        probe.add().text(" FROM ").done()?;
         let _ = quoteName(table, 3, mut probe)?;
         let noParams = MsSqlParams.create();
-        let target = await this.query(StringView.fromUtf8(probe.view()) ?? "", noParams)?;
+        let target = await this.query(probe.view(), noParams)?;
         var nullable = Vector<bool>.create();
         for (k in 0..target.columnCount()) {
             nullable.push(target.columnNullable(k))?;
@@ -1646,7 +1638,7 @@ public struct MsSqlConnection {
         if (nullable.length != rows.columnCount()) {
             return Err(MsSqlError.Protocol);
         }
-        await this.batch(StringView.fromUtf8(sql.view()) ?? "")?;
+        await this.batch(sql.view())?;
         putBulkLoad(mut this.output, rows, nullable.view(), this.session)?;
         var none = MsSqlRows.create();
         var rest = Vector<MsSqlRows>.create();
@@ -2037,7 +2029,7 @@ public struct MsSqlConnection {
             } else {
                 var decoded = Vector<u8>.create();
                 CodePages.decode(column.codePage, pending[0..cut], mut decoded)?;
-                out.append(StringView.fromUtf8(decoded.view()) ?? "")?;
+                let _ = out.appendUtf8(decoded.view())?; // always UTF-8: CodePages.decode made it
             }
             let rest = this.seqPending.length - cut;
             this.seqPending.copyWithin(cut, 0, rest);

@@ -417,14 +417,14 @@ public struct MsSqlParams {
         if (this.pendingOutput || rows.columnCount() == 0 || !rows.complete()) {
             return this.refuse();
         }
-        var quoted = Vector<u8>.create();
+        var quoted = String.create();
         if (!quoteName(typeName, 2, mut quoted)?) {
             return this.refuse();
         }
         // The value is the table's index, then its quoted type name.
         var value = Vector<u8>.create();
         value.pushLE(this.tables.length as u64)?;
-        value.extend(quoted.view())?;
+        value.extend(quoted.bytes())?;
         this.tables.push(rows)?;
         return this.add(P_TABLE, value.view(), 0, false);
     }

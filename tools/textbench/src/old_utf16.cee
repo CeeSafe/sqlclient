@@ -1,0 +1,135 @@
+// Text on the wire: SQL Server speaks UTF-16LE for NVARCHAR, names and SQL, and a collation's code page for VARCHAR.
+// Everything this package gives or takes is UTF-8.
+
+/// The UTF-8 encoding of `c` appended to `out`.
+fn oldPushUtf8(out: borrow mut Vector<u8>, c: u32) -> Result<void, AllocError> {
+    if (c < 0x80) {
+        return out.push(truncate<u8>(c));
+    }
+    if (c < 0x800) {
+        out.push(truncate<u8>(0xC0 | (c >> 6)))?;
+        return out.push(truncate<u8>(0x80 | (c & 0x3F)));
+    }
+    if (c < 0x10000) {
+        out.push(truncate<u8>(0xE0 | (c >> 12)))?;
+        out.push(truncate<u8>(0x80 | ((c >> 6) & 0x3F)))?;
+        return out.push(truncate<u8>(0x80 | (c & 0x3F)));
+    }
+    out.push(truncate<u8>(0xF0 | (c >> 18)))?;
+    out.push(truncate<u8>(0x80 | ((c >> 12) & 0x3F)))?;
+    out.push(truncate<u8>(0x80 | ((c >> 6) & 0x3F)))?;
+    return out.push(truncate<u8>(0x80 | (c & 0x3F)));
+}
+
+/// UTF-16LE to and from UTF-8.
+struct OldUtf16 {
+    /// How many bytes `text` takes in UTF-16.
+    fn encodedLength(text: StringView) -> usize {
+        let b = text.bytes();
+        var n: usize = 0;
+        for (x in b) {
+            // A lead byte starts a character; four-byte sequences become a surrogate pair.
+            if (x < 0x80 || x >= 0xC0) {
+                n += if (x >= 0xF0) 4usize else 2usize;
+            }
+        }
+        return n;
+    }
+
+    /// Appends `text` as UTF-16LE.
+    fn encode(text: StringView, out: borrow mut Vector<u8>) -> Result<void, AllocError> {
+        let b = text.bytes();
+        out.reserve(b.length * 2)?;
+        var i: usize = 0;
+        while (i < b.length) {
+            let lead = b[i];
+            if (lead < 0x80) {
+                out.push(lead)?;
+                out.push(0)?;
+                i += 1;
+                continue;
+            }
+            // `text` is valid UTF-8, so the sequence is complete.
+            var c: u32 = 0;
+            var n: usize = 0;
+            if (lead < 0xE0) {
+                c = (lead & 0x1F) as u32;
+                n = 2;
+            } else if (lead < 0xF0) {
+                c = (lead & 0x0F) as u32;
+                n = 3;
+            } else {
+                c = (lead & 0x07) as u32;
+                n = 4;
+            }
+            for (k in 1..n) {
+                c = (c << 6) | ((b[i + k] & 0x3F) as u32);
+            }
+            i += n;
+            if (c >= 0x10000) {
+                let v = c - 0x10000;
+                out.pushLE(truncate<u16>(0xD800 | (v >> 10)))?;
+                out.pushLE(truncate<u16>(0xDC00 | (v & 0x3FF)))?;
+            } else {
+                out.pushLE(truncate<u16>(c))?;
+            }
+        }
+        return Ok();
+    }
+
+    /// Appends UTF-16LE `bytes` to `out` as UTF-8. A lone surrogate becomes U+FFFD, as does an odd last byte.
+    fn decodeBytes(bytes: Slice<u8>, out: borrow mut Vector<u8>) -> Result<void, AllocError> {
+        out.reserve(bytes.length)?;
+        let units = bytes.length / 2;
+        var i: usize = 0;
+        while (i < units) {
+            let u = bytes.readLE<u16>(i * 2) as u32;
+            i += 1;
+            if (u < 0x80) {
+                out.push(truncate<u8>(u))?;
+            } else if (u < 0xD800 || u > 0xDFFF) {
+                oldPushUtf8(out, u)?;
+            } else if (u < 0xDC00 && i < units) {
+                let low = bytes.readLE<u16>(i * 2) as u32;
+                if (low >= 0xDC00 && low <= 0xDFFF) {
+                    i += 1;
+                    oldPushUtf8(out, 0x10000 + ((u - 0xD800) << 10) + (low - 0xDC00))?;
+                } else {
+                    oldPushUtf8(out, 0xFFFD)?;
+                }
+            } else {
+                oldPushUtf8(out, 0xFFFD)?;
+            }
+        }
+        if (bytes.length % 2 != 0) {
+            oldPushUtf8(out, 0xFFFD)?;
+        }
+        return Ok();
+    }
+
+    /// Appends UTF-16LE `bytes` to a `String`, a character at a time; a lone surrogate (and an odd last byte)
+    /// becomes U+FFFD.
+    fn decodeInto(bytes: Slice<u8>, out: borrow mut String) -> Result<void, AllocError> {
+        let units = bytes.length / 2;
+        var i: usize = 0;
+        while (i < units) {
+            var c = bytes.readLE<u16>(i * 2) as u32;
+            i += 1;
+            if (c >= 0xD800 && c <= 0xDBFF && i < units) {
+                let low = bytes.readLE<u16>(i * 2) as u32;
+                if (low >= 0xDC00 && low <= 0xDFFF) {
+                    i += 1;
+                    c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);
+                }
+            }
+            // A surrogate left over is no scalar value: appendChar refuses it, and it becomes U+FFFD.
+            if (!out.appendChar(c)?) {
+                out.appendChar(0xFFFD)?;
+            }
+        }
+        if (bytes.length % 2 != 0) {
+            out.appendChar(0xFFFD)?;
+        }
+        return Ok();
+    }
+}

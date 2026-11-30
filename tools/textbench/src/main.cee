@@ -1,0 +1,279 @@
+// The text converters before (old_*.cee, from commit cd45c2a) and after (new_*.cee, copies of src/text.cee's) the
+// rewrite that sizes the output once and writes by index. First both are run on random input and must agree byte for
+// byte; then each is timed. `ceesafec build && out/textbench` (the C at -O2, as a package builds).
+
+/// A xorshift64 generator: the same input on every run.
+struct Rng {
+    state: u64;
+
+    fn next(borrow mut this) -> u64 {
+        var x = this.state;
+        x = x ^ (x << 13);
+        x = x ^ (x >> 7);
+        x = x ^ (x << 17);
+        this.state = x;
+        return x;
+    }
+
+    fn below(borrow mut this, n: u64) -> u64 => this.next() % n;
+}
+
+/// UTF-16LE text: mostly ASCII when `ascii`, else a mix of Latin, CJK, emoji (pairs) and, when `broken`, lone
+/// surrogates and an odd last byte.
+fn utf16Text(rng: borrow mut Rng, units: usize, ascii: bool, broken: bool, out: borrow mut Vector<u8>) {
+    out.clear();
+    var i: usize = 0;
+    while (i < units) {
+        let pick = rng.below(100);
+        var u: u64 = 0x20 + rng.below(0x5F);
+        if (!ascii) {
+            if (pick < 40) {
+                u = 0xA0 + rng.below(0x160);
+            } else if (pick < 70) {
+                u = 0x4E00 + rng.below(0x5000);
+            } else if (pick < 80) {
+                // a pair
+                let hi = 0xD800 + rng.below(0x400);
+                out.pushLE(truncate<u16>(hi))!;
+                u = 0xDC00 + rng.below(0x400);
+                i += 1;
+            } else if (broken && pick < 85) {
+                u = 0xD800 + rng.below(0x800); // a surrogate on its own
+            }
+        }
+        out.pushLE(truncate<u16>(u))!;
+        i += 1;
+    }
+    if (broken) {
+        out.push(0x41)!;
+    }
+}
+
+/// Single-byte text: ASCII and high bytes.
+/// UTF-16LE text of one kind: 1, Latin with an accented letter in ten; 2, CJK only.
+fn utf16Kind(rng: borrow mut Rng, units: usize, kind: u8, out: borrow mut Vector<u8>) {
+    out.clear();
+    for (k in 0..units) {
+        var u: u64 = 0x61 + rng.below(26);
+        if (kind == 2) {
+            u = 0x4E00 + rng.below(0x5000);
+        } else if (rng.below(10) == 0) {
+            u = 0xE0 + rng.below(0x20);
+        }
+        out.pushLE(truncate<u16>(u))!;
+    }
+}
+
+fn codePageText(rng: borrow mut Rng, length: usize, out: borrow mut Vector<u8>) {
+    out.clear();
+    for (k in 0..length) {
+        let b = if (rng.below(100) < 70) 0x20 + rng.below(0x5F) else 0x80 + rng.below(0x80);
+        out.push(truncate<u8>(b))!;
+    }
+}
+
+fn fail(what: StringView) -> never {
+    Console.write("MISMATCH: ");
+    Console.writeLine(what);
+    Process.exit(1);
+}
+
+/// Old and new agree on many random inputs, every length from 0 to 64 units and some long ones.
+fn crossCheck() {
+    var rng = Rng { state: 0x9E3779B97F4A7C15 };
+    var input = Vector<u8>.create();
+    var a = Vector<u8>.create();
+    var b = Vector<u8>.create();
+    var sa = String.create();
+    var sb = String.create();
+    var back = Vector<u8>.create();
+    var backOld = Vector<u8>.create();
+    let pages = [437u16, 850, 874, 932, 1250, 1251, 1252, 1253, 1254, 1255, 1256, 1257, 1258, 65001];
+    var cases: usize = 0;
+    for (round in 0..4000usize) {
+        let units = if (round < 3000) round % 65 else 1000 + round;
+        utf16Text(mut rng, units, round % 7 == 0, round % 3 == 0, mut input);
+        a.clear();
+        b.clear();
+        a.push(0x3E)!;
+        b.push(0x3E)!;
+        OldUtf16.decodeBytes(input.view(), mut a)!;
+        Utf16.decodeBytes(input.view(), mut b)!;
+        if (a.view() != b.view()) {
+            fail("Utf16.decodeBytes");
+        }
+        sa.clear();
+        sb.clear();
+        OldUtf16.decodeInto(input.view(), mut sa)!;
+        Utf16.decodeInto(input.view(), mut sb)!;
+        if (sa.view() != sb.view()) {
+            fail("Utf16.decodeInto");
+        }
+        // The decoded text, valid UTF-8, encoded back.
+        backOld.clear();
+        back.clear();
+        OldUtf16.encode(sb.view(), mut backOld)!;
+        Utf16.encode(sb.view(), mut back)!;
+        if (backOld.view() != back.view()) {
+            fail("Utf16.encode");
+        }
+        codePageText(mut rng, units, mut input);
+        let cp = pages[round % pages.length];
+        a.clear();
+        b.clear();
+        OldCodePages.decode(cp, input.view(), mut a)!;
+        CodePages.decode(cp, input.view(), mut b)!;
+        if (a.view() != b.view()) {
+            fail("CodePages.decode");
+        }
+        // Encoding the decoded text back: the same bytes, and the same answer.
+        backOld.clear();
+        back.clear();
+        let okOld = OldCodePages.encode(cp, b.view(), mut backOld)!;
+        let okNew = CodePages.encode(cp, b.view(), mut back)!;
+        if (okOld != okNew || backOld.view() != back.view()) {
+            fail("CodePages.encode");
+        }
+        cases += 1;
+    }
+    Console.write("cross-check: ");
+    Console.write(cases as u64);
+    Console.writeLine(" inputs, old and new agree");
+}
+
+fn report(name: StringView, oldNanos: u64, newNanos: u64, bytes: u64) {
+    Console.write(name);
+    Console.write(": old ");
+    Console.write(oldNanos / 1000000);
+    Console.write(" ms, new ");
+    Console.write(newNanos / 1000000);
+    Console.write(" ms; old/new ");
+    Console.write(oldNanos * 100 / (if (newNanos == 0) 1u64 else newNanos));
+    Console.write("%; ");
+    Console.write(bytes / 1000000);
+    Console.writeLine(" MB of input");
+}
+
+fn main() {
+    crossCheck();
+    var rng = Rng { state: 42 };
+    var ascii = Vector<u8>.create();
+    var mixed = Vector<u8>.create();
+    var latin = Vector<u8>.create();
+    utf16Text(mut rng, 512 * 1024, true, false, mut ascii); // 1 MB, as the nvarchar(max) scenario
+    utf16Text(mut rng, 512 * 1024, false, false, mut mixed);
+    codePageText(mut rng, 1024 * 1024, mut latin);
+    let rounds: usize = 200;
+    var out = Vector<u8>.create();
+    var s = String.create();
+
+    var t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        out.clear();
+        OldUtf16.decodeBytes(ascii.view(), mut out)!;
+    }
+    let o1 = Clock.monotonicNanos() - t;
+    t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        out.clear();
+        Utf16.decodeBytes(ascii.view(), mut out)!;
+    }
+    report("decodeBytes, ASCII", o1, Clock.monotonicNanos() - t, (ascii.length * rounds) as u64);
+
+    t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        out.clear();
+        OldUtf16.decodeBytes(mixed.view(), mut out)!;
+    }
+    let o2 = Clock.monotonicNanos() - t;
+    t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        out.clear();
+        Utf16.decodeBytes(mixed.view(), mut out)!;
+    }
+    report("decodeBytes, mixed", o2, Clock.monotonicNanos() - t, (mixed.length * rounds) as u64);
+
+    t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        s.clear();
+        OldUtf16.decodeInto(ascii.view(), mut s)!;
+    }
+    let o3 = Clock.monotonicNanos() - t;
+    t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        s.clear();
+        Utf16.decodeInto(ascii.view(), mut s)!;
+    }
+    report("decodeInto, ASCII", o3, Clock.monotonicNanos() - t, (ascii.length * rounds) as u64);
+
+    t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        s.clear();
+        OldUtf16.decodeInto(mixed.view(), mut s)!;
+    }
+    let o4 = Clock.monotonicNanos() - t;
+    t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        s.clear();
+        Utf16.decodeInto(mixed.view(), mut s)!;
+    }
+    report("decodeInto, mixed", o4, Clock.monotonicNanos() - t, (mixed.length * rounds) as u64);
+
+    var accented = Vector<u8>.create();
+    var cjk = Vector<u8>.create();
+    utf16Kind(mut rng, 512 * 1024, 1, mut accented);
+    utf16Kind(mut rng, 512 * 1024, 2, mut cjk);
+    t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        s.clear();
+        OldUtf16.decodeInto(accented.view(), mut s)!;
+    }
+    let o7 = Clock.monotonicNanos() - t;
+    t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        s.clear();
+        Utf16.decodeInto(accented.view(), mut s)!;
+    }
+    report("decodeInto, Latin accented", o7, Clock.monotonicNanos() - t, (accented.length * rounds) as u64);
+    t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        s.clear();
+        OldUtf16.decodeInto(cjk.view(), mut s)!;
+    }
+    let o8 = Clock.monotonicNanos() - t;
+    t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        s.clear();
+        Utf16.decodeInto(cjk.view(), mut s)!;
+    }
+    report("decodeInto, CJK", o8, Clock.monotonicNanos() - t, (cjk.length * rounds) as u64);
+
+    // Encoding the mixed text, as UTF-8.
+    s.clear();
+    Utf16.decodeInto(mixed.view(), mut s)!;
+    t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        out.clear();
+        OldUtf16.encode(s.view(), mut out)!;
+    }
+    let o5 = Clock.monotonicNanos() - t;
+    t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        out.clear();
+        Utf16.encode(s.view(), mut out)!;
+    }
+    report("encode, mixed", o5, Clock.monotonicNanos() - t, (s.length * rounds) as u64);
+
+    t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        out.clear();
+        OldCodePages.decode(1252, latin.view(), mut out)!;
+    }
+    let o6 = Clock.monotonicNanos() - t;
+    t = Clock.monotonicNanos();
+    for (r in 0..rounds) {
+        out.clear();
+        CodePages.decode(1252, latin.view(), mut out)!;
+    }
+    report("CodePages.decode 1252", o6, Clock.monotonicNanos() - t, (latin.length * rounds) as u64);
+}
