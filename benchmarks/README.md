@@ -99,3 +99,31 @@ code's changes are neutral end to end: the two that looked slower, `json` and `r
 C's favour when B and C alone ran ten more alternating rounds of them. The rewritten text converters are up to 7x
 faster on their own (`../tools/README.md`, textbench), but decoding text is too small a part of each operation's CPU,
 next to TLS and the token loop, to show here.
+
+## ceesafec 0.95.38, side by side (2026-12-01)
+
+`../tools/bench-builds.py` builds the benchmark program from two revisions with two compilers and runs them
+alternately, five rounds, against the same server: old is sqlclient before tuples (commit ae4b5fa) built with
+ceesafec 0.95.37, new is sqlclient with tuples (856c2c4) built with 0.95.38. Medians of CPU per iteration; both read
+the same values.
+
+| Scenario | old: ae4b5fa, 0.95.37 | new: 856c2c4, 0.95.38 | old ÷ new |
+|---|---:|---:|---:|
+| `connect` | 1.23 ms | 1.30 ms | 0.95x |
+| `select1` | 0.10 ms | 0.11 ms | 0.98x |
+| `param` | 0.11 ms | 0.12 ms | 0.96x |
+| `rows` | 22.79 ms | 21.53 ms | 1.06x |
+| `insert` | 11.49 ms | 10.33 ms | 1.11x |
+| `batch` | 0.46 ms | 0.43 ms | 1.08x |
+| `stream` | 36.13 ms | 21.44 ms | 1.69x |
+| `bigvalue` | 14.97 ms | 12.82 ms | 1.17x |
+| `json` | 3.91 ms | 4.14 ms | 0.94x |
+| `pool` | 20.39 ms | 18.46 ms | 1.10x |
+
+Nothing got slower beyond the noise: `connect`, `select1`, `param` and `json` are within 6% either way, and `rows`,
+`insert`, `batch`, `bigvalue` and `pool` are 6 to 17% cheaper. `stream`'s 1.69x is mostly the noise this scenario
+always has (13 to 32 ms between runs above). The code's change (tuples in session recovery and NTLM) is not on any
+scenario's path, so the difference is the compiler's. The Mac was busy with other work during this run (load about
+4), as it was during a full three-round run made the same day, which is kept in
+`../tools/benchmark-results/2026-12-01-loaded/` and not shown above: its CPU per operation was up to 2x the table's
+for both clients, sqlclient's `rows` 59 ms against the 22 ms here.

@@ -537,7 +537,8 @@ it waiting on the network). sqlclient used 2x to 65x less CPU per operation and 
 
 CPU per operation varies a good deal between runs against a remote server (`stream`'s was 13 ms on 2026-11-15, 32
 ms in this run); [`benchmarks/README.md`](benchmarks/README.md) has every scenario and a like-for-like comparison of
-the compilers and of the code before and after the move to ceesafec 0.95.
+the compilers and of the code before and after the move to ceesafec 0.95. Built with ceesafec 0.95.38 (2026-12-01),
+side by side with 0.95.37, no scenario is slower beyond the noise, and most are 6 to 17% cheaper.
 
 [`CEESAFE_FINDINGS.md`](CEESAFE_FINDINGS.md) lists the gaps and bugs in CeeSafe met during the port, all fixed in
 ceesafec 0.47.0 and 0.47.1, and the gaps met since.

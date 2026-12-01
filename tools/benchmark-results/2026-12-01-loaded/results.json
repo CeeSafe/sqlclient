@@ -1,0 +1,256 @@
+{
+  "machine": "Darwin arm64",
+  "rounds": 3,
+  "results": {
+    "connect": {
+      "what": "open (TCP, TLS, login) and close, no pool",
+      "same_result": true,
+      "checks": [
+        "1"
+      ],
+      "clients": {
+        "sqlclient": {
+          "median_ms": 712.9292085,
+          "p95_ms": 735.655041,
+          "cpu_ms_per_iteration": 3.3757,
+          "process_cpu_s": 0.06,
+          "peak_rss_mb": 15.671875,
+          "samples": 30
+        },
+        "Microsoft.Data.SqlClient": {
+          "median_ms": 710.86275,
+          "p95_ms": 777.3469,
+          "cpu_ms_per_iteration": 59.115,
+          "process_cpu_s": 0.95,
+          "peak_rss_mb": 89.9375,
+          "samples": 30
+        }
+      }
+    },
+    "select1": {
+      "what": "SELECT 1 on a warm connection",
+      "same_result": true,
+      "checks": [
+        "1"
+      ],
+      "clients": {
+        "sqlclient": {
+          "median_ms": 106.7127085,
+          "p95_ms": 122.296125,
+          "cpu_ms_per_iteration": 0.191075,
+          "process_cpu_s": 0.03,
+          "peak_rss_mb": 15.359375,
+          "samples": 120
+        },
+        "Microsoft.Data.SqlClient": {
+          "median_ms": 104.6323,
+          "p95_ms": 121.616,
+          "cpu_ms_per_iteration": 10.7737,
+          "process_cpu_s": 0.74,
+          "peak_rss_mb": 96.859375,
+          "samples": 120
+        }
+      }
+    },
+    "param": {
+      "what": "a parameterized single-row lookup by primary key",
+      "same_result": true,
+      "checks": [
+        "61"
+      ],
+      "clients": {
+        "sqlclient": {
+          "median_ms": 110.1950205,
+          "p95_ms": 121.08825,
+          "cpu_ms_per_iteration": 0.20245,
+          "process_cpu_s": 0.02,
+          "peak_rss_mb": 15.375,
+          "samples": 120
+        },
+        "Microsoft.Data.SqlClient": {
+          "median_ms": 109.76015,
+          "p95_ms": 118.1198,
+          "cpu_ms_per_iteration": 8.416275,
+          "process_cpu_s": 0.6200000000000001,
+          "peak_rss_mb": 100.375,
+          "samples": 120
+        }
+      }
+    },
+    "rows": {
+      "what": "read 100,000 rows of six types, every value",
+      "same_result": true,
+      "checks": [
+        "5107562005"
+      ],
+      "clients": {
+        "sqlclient": {
+          "median_ms": 468.035375,
+          "p95_ms": 874.797084,
+          "cpu_ms_per_iteration": 59.271,
+          "process_cpu_s": 0.32,
+          "peak_rss_mb": 16.671875,
+          "samples": 15
+        },
+        "Microsoft.Data.SqlClient": {
+          "median_ms": 448.9745,
+          "p95_ms": 481.8852,
+          "cpu_ms_per_iteration": 60.104,
+          "process_cpu_s": 0.74,
+          "peak_rss_mb": 104.921875,
+          "samples": 15
+        }
+      }
+    },
+    "insert": {
+      "what": "100 parameterized INSERTs in a transaction",
+      "same_result": true,
+      "checks": [
+        "100"
+      ],
+      "clients": {
+        "sqlclient": {
+          "median_ms": 11893.199625,
+          "p95_ms": 12384.437,
+          "cpu_ms_per_iteration": 13.550666666666666,
+          "process_cpu_s": 0.07,
+          "peak_rss_mb": 15.296875,
+          "samples": 9
+        },
+        "Microsoft.Data.SqlClient": {
+          "median_ms": 11632.5459,
+          "p95_ms": 11731.5561,
+          "cpu_ms_per_iteration": 55.695,
+          "process_cpu_s": 1.13,
+          "peak_rss_mb": 90.75,
+          "samples": 9
+        }
+      }
+    },
+    "batch": {
+      "what": "the same 100 INSERTs as one batch (SqlBatch)",
+      "same_result": true,
+      "checks": [
+        "100"
+      ],
+      "clients": {
+        "sqlclient": {
+          "median_ms": 353.025666,
+          "p95_ms": 367.511416,
+          "cpu_ms_per_iteration": 0.477,
+          "process_cpu_s": 0.0,
+          "peak_rss_mb": 15.84375,
+          "samples": 15
+        },
+        "Microsoft.Data.SqlClient": {
+          "median_ms": 350.28,
+          "p95_ms": 467.9713,
+          "cpu_ms_per_iteration": 28.2882,
+          "process_cpu_s": 0.39,
+          "peak_rss_mb": 93.140625,
+          "samples": 15
+        }
+      }
+    },
+    "stream": {
+      "what": "a 16 MB varbinary(max) read in 64 KB pieces (GetStream)",
+      "same_result": true,
+      "checks": [
+        "16777216"
+      ],
+      "clients": {
+        "sqlclient": {
+          "median_ms": 838.251167,
+          "p95_ms": 887.335166,
+          "cpu_ms_per_iteration": 16.776,
+          "process_cpu_s": 0.1,
+          "peak_rss_mb": 15.328125,
+          "samples": 15
+        },
+        "Microsoft.Data.SqlClient": {
+          "median_ms": 892.237,
+          "p95_ms": 986.7358,
+          "cpu_ms_per_iteration": 93.3876,
+          "process_cpu_s": 1.07,
+          "peak_rss_mb": 101.9375,
+          "samples": 15
+        }
+      }
+    },
+    "bigvalue": {
+      "what": "a 1 MB nvarchar(max) parameter echoed back",
+      "same_result": true,
+      "checks": [
+        "1048576"
+      ],
+      "clients": {
+        "sqlclient": {
+          "median_ms": 637.8941875,
+          "p95_ms": 812.733375,
+          "cpu_ms_per_iteration": 16.0039,
+          "process_cpu_s": 0.21,
+          "peak_rss_mb": 30.625,
+          "samples": 30
+        },
+        "Microsoft.Data.SqlClient": {
+          "median_ms": 579.18825,
+          "p95_ms": 1215.7246,
+          "cpu_ms_per_iteration": 100.07679999999999,
+          "process_cpu_s": 1.78,
+          "peak_rss_mb": 127.71875,
+          "samples": 30
+        }
+      }
+    },
+    "json": {
+      "what": "FOR JSON of 10,000 rows, joined",
+      "same_result": true,
+      "checks": [
+        "610022"
+      ],
+      "clients": {
+        "sqlclient": {
+          "median_ms": 180.073104,
+          "p95_ms": 263.958,
+          "cpu_ms_per_iteration": 3.6081,
+          "process_cpu_s": 0.05,
+          "peak_rss_mb": 18.0,
+          "samples": 30
+        },
+        "Microsoft.Data.SqlClient": {
+          "median_ms": 188.25695,
+          "p95_ms": 358.8068,
+          "cpu_ms_per_iteration": 25.492,
+          "process_cpu_s": 0.6900000000000001,
+          "peak_rss_mb": 108.28125,
+          "samples": 30
+        }
+      }
+    },
+    "pool": {
+      "what": "16 tasks at once x 25 SELECT 1 through a pool of 16",
+      "same_result": true,
+      "checks": [
+        "400"
+      ],
+      "clients": {
+        "sqlclient": {
+          "median_ms": 3047.726625,
+          "p95_ms": 3137.739042,
+          "cpu_ms_per_iteration": 20.0058,
+          "process_cpu_s": 0.15000000000000002,
+          "peak_rss_mb": 18.546875,
+          "samples": 15
+        },
+        "Microsoft.Data.SqlClient": {
+          "median_ms": 3078.1226,
+          "p95_ms": 6069.0217,
+          "cpu_ms_per_iteration": 158.6002,
+          "process_cpu_s": 1.8199999999999998,
+          "peak_rss_mb": 105.03125,
+          "samples": 15
+        }
+      }
+    }
+  }
+}
