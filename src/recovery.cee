@@ -19,16 +19,9 @@ struct MsSessionState {
 }
 
 /// A record of a SessionStateDataSet: its id, and where its value is.
-struct MsStateRecord {
-    id: u8;
-    at: usize;
-    length: usize;
-    /// Where the next record starts.
-    end: usize;
-}
-
-/// The record at `at` of a SessionStateDataSet, or null when `bytes` ends there (Protocol when it is cut short).
-fn stateRecordAt(bytes: Slice<u8>, at: usize) -> Result<MsStateRecord?, MsSqlError> {
+/// The record at `at` of a SessionStateDataSet: its id, its value, and where the next record starts; null when
+/// `bytes` ends there (Protocol when it is cut short).
+fn stateRecordAt(bytes: Slice<u8>, at: usize) -> Result<(u8, Slice<u8>, usize)?, MsSqlError> {
     if (at >= bytes.length) {
         return Ok(null);
     }
@@ -48,7 +41,7 @@ fn stateRecordAt(bytes: Slice<u8>, at: usize) -> Result<MsStateRecord?, MsSqlErr
     if (valueAt + length > bytes.length) {
         return Err(MsSqlError.Protocol);
     }
-    return Ok(Some(MsStateRecord { id: id, at: valueAt, length: length, end: valueAt + length }));
+    return Ok(Some((id, bytes[valueAt..valueAt + length], valueAt + length)));
 }
 
 /// A record: the id, the length (one byte, or 0xFF and four), the value.
@@ -115,9 +108,9 @@ impl MsSessionRecovery {
         }
         var at: usize = 0;
         loop {
-            let record = stateRecordAt(data, at)? ?? { return Ok(); };
-            this.setState(record.id, data[record.at..record.end], true)?;
-            at = record.end;
+            let (id, value, next) = stateRecordAt(data, at)? ?? { return Ok(); };
+            this.setState(id, value, true)?;
+            at = next;
         }
     }
 
@@ -129,9 +122,9 @@ impl MsSessionRecovery {
         let recoverable = (body[4] & 0x01) != 0;
         var at: usize = 5;
         loop {
-            let record = stateRecordAt(body, at)? ?? { return Ok(); };
-            this.setState(record.id, body[record.at..record.end], recoverable)?;
-            at = record.end;
+            let (id, value, next) = stateRecordAt(body, at)? ?? { return Ok(); };
+            this.setState(id, value, recoverable)?;
+            at = next;
         }
     }
 
@@ -219,11 +212,11 @@ impl MsSessionRecovery {
         let all = this.initialStates.view();
         var at: usize = 0;
         loop {
-            let record = stateRecordAt(all, at)? ?? { return Ok(false); };
-            if (record.id == id) {
-                return Ok(all[record.at..record.end] == value);
+            let (recordId, recordValue, next) = stateRecordAt(all, at)? ?? { return Ok(false); };
+            if (recordId == id) {
+                return Ok(recordValue == value);
             }
-            at = record.end;
+            at = next;
         }
     }
 }

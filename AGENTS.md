@@ -33,7 +33,8 @@ position and its fixes.
 
 ## The MCP server
 
-If you have the `ceesafe` MCP server (`ceesafec mcp`), use its tools: `ceesafe_check` after every edit, `ceesafe_fix` for the
+If you have the `ceesafe` MCP server (`ceesafec mcp`), use its tools: `ceesafe_check` after every edit (in a package,
+with `{"package": "."}`, which sees the dependencies; `files` beside it checks text you have not saved), `ceesafe_fix` for the
 fixes it offers, `ceesafe_explain` for a code, `ceesafe_spec_search` and `ceesafe_spec_section` for the rules, `ceesafe_run` to
 run code in a sandbox. The specification is embedded in `ceesafec`, so its answers match the compiler.
 
@@ -45,12 +46,18 @@ run code in a sandbox. The specification is embedded in `ceesafec`, so its answe
 
 ## Common mistakes
 
-- There is no `~`: complement with `x ^ 0xFFFFFFFF`. There are no type aliases or tuples, and no `==` on structs.
-- An optional's fallback is `o ?? value`; `o.isSome()` and `o.isNull()` test it. `let _ = f();` discards a value.
+- `~x`, `& | ^` and shifts take unsigned integers only; `!` is for `bool`. There are no type aliases, and
+  `==` on a struct needs `@derive(Equal)`. A tuple is a function's result, `-> (A, B)` and `return (a, b);`, or is
+  matched, `match (a, b) { (x, y) => … }`; take it apart, `let (q, r) = f()?;`. It has no fields and no `==`; values
+  kept together are a struct.
+- An optional's fallback is `o ?? value`, or a block that leaves, `o ?? { return Err(e); }`; `o.isSome()` and
+  `o.isNull()` test it, and `o == Some(3)` compares. `let _ = f();` discards a value.
 - Indexes are `usize`. `0..4` is a `usize` range when the body indexes with its variable, else `i32`; `0..values.length` is `usize`.
 - `if` and `match` expressions take expressions, `let s = if (x < 0) -1 else 1;`, or blocks that end with their value
   without `;`; a statement's block has no value.
 - A variable that changes is `var`; a `let` cannot be assigned. A `borrow mut` argument is written `mut x`.
+- A call that allocates (`v.push(x)`, `String.from(t)`, `Box.create(v)`) returns a `Result`: end it with `!` or `?`,
+  or put `out-of-memory = "panic"` in `[package]` so that the package's own calls stop the program on failure.
 - `as` converts only without loss; `truncate<u8>(x)` wraps; `checkedTruncate<i64>(n)` (an optional) and
   `saturatingTruncate<u8>(n)` check or clamp, for integers and floats.
 - `for (part in text.split(","))` loops over any value with `fn next(borrow mut this) -> T?`.
@@ -82,10 +89,13 @@ run code in a sandbox. The specification is embedded in `ceesafec`, so its answe
 - `benchmarks/` compares the package with Microsoft.Data.SqlClient (`benchmarks/README.md`).
 - TLS uses `TlsEngine` from CeeSafeLibs' `tls` (sans-I/O), a git dependency pinned by commit in `ceesafe.toml`.
   Each TDS packet must be encrypted as its own TLS record: SQL Server rejects several packets in one record.
-- The package needs ceesafec 0.95.15 or later (`tools/build-ceesafec.sh` builds it). Use what it has:
+- The package needs ceesafec 0.95.38 or later (`tools/build-ceesafec.sh` builds it). Use what it has:
   - `?` converts errors itself: `MsSqlError`'s `Io`, `Tls` and `OutOfMemory` are `@from` variants, so write
     `v.push(x)?` and `return Ok(v.push(x)?);`, with no wrapper.
   - `?? { return …; }` for an optional that must be there, `!= Some(…)` on optionals, `copyWithin`.
+  - A function that gives back several values returns a tuple, `-> Result<(A, B), E>`, and its caller takes it
+    apart, `let (nt, lm) = ntlmV2Responses(…)?;` (`stateRecordAt`, `ntlmV2Responses`), instead of `borrow mut`
+    out-parameters or a struct made only to be read once. Values that are kept stay a struct.
   - Build text with `s.add().text(…).char(…).number(…).done()?` on a `String` or `Vector<u8>`; a `String`'s
     `append` takes a byte slice too and answers whether it was UTF-8.
   - The text converters in `text.cee` size their output once (`resize`), write by index and `truncate`; keep that

@@ -302,7 +302,7 @@ fn parseNtlmChallenge(data: Slice<u8>) -> Result<NtlmChallenge, MsSqlError> {
     return Ok(c);
 }
 
-/// The NTLMv2 responses for `challenge`: the NT response (NTProofStr then the blob) and the LMv2 response.
+/// The NTLMv2 responses for `challenge`: the NT response (NTProofStr then the blob), and the LMv2 response.
 fn ntlmV2Responses(
     user: StringView,
     domain: StringView,
@@ -311,9 +311,7 @@ fn ntlmV2Responses(
     targetInfo: Slice<u8>,
     clientChallenge: Slice<u8>,
     timestamp: u64,
-    nt: borrow mut Vector<u8>,
-    lm: borrow mut Vector<u8>,
-) -> Result<void, AllocError> {
+) -> Result<(Vector<u8>, Vector<u8>), AllocError> {
     var secret = Vector<u8>.create();
     Utf16.encode(password, mut secret)?;
     let ntHash = md4(secret.view());
@@ -339,17 +337,17 @@ fn ntlmV2Responses(
     message.extend(challenge.challenge[..])?;
     message.extend(blob.view())?;
     let proof = hmacMd5(key[..], message.view());
-    nt.clear();
+    var nt = Vector<u8>.create();
     nt.extend(proof[..])?;
     nt.extend(blob.view())?;
     message.clear();
     message.extend(challenge.challenge[..])?;
     message.extend(clientChallenge)?;
     let lmProof = hmacMd5(key[..], message.view());
-    lm.clear();
+    var lm = Vector<u8>.create();
     lm.extend(lmProof[..])?;
     lm.extend(clientChallenge)?;
-    return Ok();
+    return Ok((nt, lm));
 }
 
 /// An NTLM AUTHENTICATE message answering `challengeBytes`.
@@ -371,14 +369,10 @@ fn ntlmAuthenticate(
     let timestamp = if (serverTime != 0) serverTime
         else truncate<u64>(Clock.unixMillis() + 11644473600000) * 10000;
     let info = challengeBytes[challenge.infoAt..challenge.infoAt + challenge.infoLength];
-    var nt = Vector<u8>.create();
-    var lm = Vector<u8>.create();
-    ntlmV2Responses(user, domain, password, challenge, info, clientChallenge[..], timestamp, mut nt, mut lm)?;
-    if (serverTime != 0) {
-        // With the server's time in the target information, the LM response is 24 zero bytes (MS-NLMP 3.1.5.1.2).
-        lm.clear();
-        lm.resize(24, 0)?;
-    }
+    let (nt, lmV2) = ntlmV2Responses(user, domain, password, challenge, info, clientChallenge[..], timestamp)?;
+    // With the server's time in the target information, the LM response is 24 zero bytes (MS-NLMP 3.1.5.1.2).
+    let noLm = [0u8; 24];
+    let lm = if (serverTime != 0) noLm[..] else lmV2.view();
     var domainBytes = Vector<u8>.create();
     var userBytes = Vector<u8>.create();
     var hostBytes = Vector<u8>.create();
@@ -391,7 +385,7 @@ fn ntlmAuthenticate(
     out.viewMut()[0..8].copyFrom(NTLM_SIGNATURE[..]);
     out.viewMut().writeLE(8, 3u32);
     // The payload in the order the fields' descriptors come: LM, NT, domain, user, workstation, session key.
-    putSecurityBuffer(out, 12, lm.view())?;
+    putSecurityBuffer(out, 12, lm)?;
     putSecurityBuffer(out, 20, nt.view())?;
     putSecurityBuffer(out, 28, domainBytes.view())?;
     putSecurityBuffer(out, 36, userBytes.view())?;

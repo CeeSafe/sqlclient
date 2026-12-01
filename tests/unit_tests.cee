@@ -60,9 +60,7 @@ fn ntlmV2MatchesTheSpecification() -> Result<void, TestFailure> {
         timestamp: 0,
     };
     let client = [0xAAu8; 8];
-    var nt = Vector<u8>.create();
-    var lm = Vector<u8>.create();
-    ntlmV2Responses("User", "Domain", "Password", challenge, info.view(), client[..], 0, mut nt, mut lm)!;
+    let (nt, lm) = ntlmV2Responses("User", "Domain", "Password", challenge, info.view(), client[..], 0)!;
     Check.equalText("68cd0ab851e51c96aabc927bebef6a1c", hexOf(nt.view()[0..16]).view())?;
     Check.equalText("86c35097ac9cec102554764a57cccc19aaaaaaaaaaaaaaaa", hexOf(lm.view()).view())?;
     challenge.flags = 0;

@@ -5,7 +5,7 @@ Scripts, records and reproductions that go with the package but are not part of 
 | Path | What it is |
 |---|---|
 | `live-tests.sh` | Runs the tests offline, then live against SQL Server (`MSSQL_TEST_CONNECTION`) and Azure SQL with Entra ID (`MSSQL_AZURE_CONNECTION`, the token from `az`). Credentials come from the environment only. |
-| `build-ceesafec.sh` | Builds ceesafec from a CeeSafe tag (default `v0.95.15`, the oldest the package takes) into `ceesafec-<version>/`, which git ignores. `live-tests.sh` uses `ceesafec-0.95.15` when it is there, so the tests run on the oldest compiler the package claims. |
+| `build-ceesafec.sh` | Builds ceesafec from a CeeSafe tag (default `v0.95.38`, the oldest the package takes) into `ceesafec-<version>/`, which git ignores. `live-tests.sh` uses `ceesafec-0.95.38` when it is there, so the tests run on the oldest compiler the package claims. |
 | `benchmark-results/` | Runs of `benchmarks/run.py` against SQL Server 2025, about 98 ms away, on 2026-11-15 (ceesafec 0.47.1): the first one-round run of every scenario, then `batch` (100 INSERTs as one batch) and `stream` with `bigvalue` (a 16 MB value streamed), and the three-round run of all ten (`2026-11-15-three-rounds/`). `benchmarks/README.md` has the latest three-round results. |
 | `repros/finding-NN/` | The smallest programs that showed each CeeSafe gap or bug in `../CEESAFE_FINDINGS.md`, by its number, all fixed in ceesafec 0.47.0 (1 to 8) and 0.47.1 (9, 10). See below for what each gives with 0.47.1. |
 | `probe/` | A small program over the package, used to try a connection by hand. |
@@ -27,7 +27,7 @@ With ceesafec 0.47.1 (`tools/build-ceesafec.sh 0.47.1`, then `tools/ceesafec-0.4
 | 10 cascaded N0235 | | `f10.cee`: N0262 alone |
 
 ```sh
-tools/build-ceesafec.sh                         # once: the oldest compiler the package takes (0.95.15)
+tools/build-ceesafec.sh                         # once: the oldest compiler the package takes (0.95.38)
 MSSQL_TEST_CONNECTION='Server=…;User Id=…;Password=…;TrustServerCertificate=true' \
 MSSQL_AZURE_CONNECTION='Server=tcp:myserver.database.windows.net,1433;Database=sqlclient_test' \
     tools/live-tests.sh

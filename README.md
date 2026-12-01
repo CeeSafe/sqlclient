@@ -28,7 +28,7 @@ await db.batch("CREATE TABLE #work (id int)")?;   // no parameters: a plain batc
 
 ## Getting started
 
-sqlclient needs [ceesafec](https://github.com/CeeSafe/CeeSafe) 0.95.15 or later, OpenSSL 3 (on macOS, Homebrew's
+sqlclient needs [ceesafec](https://github.com/CeeSafe/CeeSafe) 0.95.38 or later, OpenSSL 3 (on macOS, Homebrew's
 `openssl@3`), and the `tls` package from [CeeSafeLibs](https://github.com/CeeSafe/CeeSafeLibs), which `ceesafec
 fetch` downloads at the commit `ceesafe.toml` pins:
 
