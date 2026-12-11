@@ -1,5 +1,5 @@
-import tls.TlsError;
-import tls.TlsErrors;
+import ceetls_tls.TlsError;
+import ceetls_tls.TlsErrors;
 
 /// What went wrong in a SQL Server operation.
 public enum MsSqlError {
