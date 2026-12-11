@@ -1,5 +1,5 @@
-import tls.TlsCertificates;
-import tls.TlsConfig;
+import ceetls_tls.TlsCertificates;
+import ceetls_tls.TlsConfig;
 
 /// Whether and how a connection is encrypted, as `Encrypt` in a connection string.
 public enum MsEncrypt {
