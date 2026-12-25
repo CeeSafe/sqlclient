@@ -1,19 +1,20 @@
 # Written by ceesafec fetch (spec/tooling.md §4.3). Commit it with ceesafe.toml.
 
 [[package]]
-name = "pkey"
-source = "git+https://github.com/CeeSafe/CeeSafeLibs.git"
-commit = "ca0a13fec248bbe192f0b61b930c8b8259175eed"
-dir = "pkey"
-hash = "sha256:2c20dffa8c0f3b72ab57219e3ce6870be5b27abeb64c3450de8c99e8c44cbc61"
+name = "ceetls"
+source = "git+https://github.com/CeeSafe/ceetls.git"
+commit = "a4d75a3655c705cdff4c5b067faa6db60d26e04f"
+hash = "sha256:127b906e5ad46b81ba82e86a7158f8a8cb6537c3ba0984466b67d151b6a01fdc"
+files = "sha256:f3eb7ee898a1ce2b732d5c0a8632d2a6a9444678be9d87d3ac5cc9da7b6ffec3"
+
+[[package]]
+name = "ceetls_tls"
+source = "git+https://github.com/CeeSafe/ceetls.git"
+commit = "a4d75a3655c705cdff4c5b067faa6db60d26e04f"
+dir = "tls"
+hash = "sha256:354f9e1082ede3658f40a2be5d197d709598c1669ed937ca8113f61d066ece3b"
+files = "sha256:cf3bbe46c0a85a3ada35f3a7fd9b00bc9451b599e95ef3484b6670b98d0fd679"
 
 [[package]]
 name = "sqlclient"
 source = "path+../.."
-
-[[package]]
-name = "tls"
-source = "git+https://github.com/CeeSafe/CeeSafeLibs.git"
-commit = "ca0a13fec248bbe192f0b61b930c8b8259175eed"
-dir = "tls"
-hash = "sha256:3d6287e0531c0a1fa4f916e89a5a895d065b7e3b6a1533a9109fc1432dbf7efb"
